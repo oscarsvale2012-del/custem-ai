@@ -448,6 +448,24 @@ const reply = (input) => [
       needs = be.publicState().images.needs;
       assert(needs[0].done, "ticked off when the user saved it");
       assert.deepEqual(JSON.parse((await tool("vyron_image_list")).content[0].text).stillNeeded, []);
+      // "Open in ChatGPT": the prompt goes in the link; VYRON picks the next finished download up and names it
+      const DL = path.join(TMP, "Downloads"); fs.mkdirSync(DL, { recursive: true }); process.env.VYRON_DOWNLOADS = DL; be._picEvery = 40;
+      fs.writeFileSync(path.join(DL, "old.png"), "x".repeat(200)); fs.utimesSync(path.join(DL, "old.png"), new Date(Date.now() - 3600e3), new Date(Date.now() - 3600e3));
+      await tool("vyron_picture_request", { filename: "jet_icon.png", prompt: "A studded toy jet" });
+      const jet = be.publicState().images.needs.find((x) => x.filename === "jet_icon.png");
+      const open = await dispatch(ctx, "pictureOpen", [jet.id]);
+      assert(open.url.startsWith("https://chatgpt.com/?q=") && decodeURIComponent(open.url.split("?q=")[1]) === jet.copy, "the full prompt is filled in");
+      assert.deepEqual(be.publicState().images.waiting, [jet.id]);
+      fs.writeFileSync(path.join(DL, "ChatGPT Image 28 nov 2026.png.crdownload"), "partial"); // still downloading: ignored
+      await wait(150);
+      assert(!be.publicState().images.needs.find((x) => x.id === jet.id).done, "nothing taken yet");
+      fs.renameSync(path.join(DL, "ChatGPT Image 28 nov 2026.png.crdownload"), path.join(DL, "ChatGPT Image 28 nov 2026.webp"));
+      fs.writeFileSync(path.join(DL, "ChatGPT Image 28 nov 2026.webp"), "W".repeat(500));
+      for (let i = 0; i < 50 && be.publicState().images.waiting.length; i++) await wait(40);
+      assert(fs.readFileSync(path.join(be.imageDir(), "jet_icon.webp"), "utf8") === "W".repeat(500), "saved under the right name, keeping its kind");
+      assert(be.publicState().images.needs.find((x) => x.id === jet.id).done && !be.publicState().images.waiting.length, "ticked off, done waiting");
+      assert(!fs.existsSync(path.join(be.imageDir(), "old.png")) && fs.existsSync(path.join(DL, "old.png")), "older downloads are left alone, and nothing is deleted from Downloads");
+      await dispatch(ctx, "pictureRemove", [jet.id]);
       await dispatch(ctx, "pictureRemove", [needs[0].id]);
       assert.equal(be.publicState().images.needs.length, 0);
       await dispatch(ctx, "saveSettings", [{ imageMode: "auto" }]);

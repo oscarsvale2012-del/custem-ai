@@ -3,6 +3,7 @@
 const EventEmitter = require("events");
 const fs = require("fs");
 const path = require("path");
+const os = require("os");
 const { Store, uid } = require("./store");
 const { McpManager, PRESETS } = require("./mcp");
 const { lookupGame, parseStudios } = require("./roblox");
@@ -124,7 +125,7 @@ class Backend extends EventEmitter {
   }
 
   async shutdown() {
-    clearInterval(this._studioTimer); clearInterval(this._blenderTimer); clearInterval(this._revTimer); clearInterval(this._rateTimer); clearInterval(this._syncT);
+    clearInterval(this._picTimer); clearInterval(this._studioTimer); clearInterval(this._blenderTimer); clearInterval(this._revTimer); clearInterval(this._rateTimer); clearInterval(this._syncT);
     if (this._dirty) await this.accountPush().catch(() => {});
     this.claude.shutdown();
     await this.mcp.closeAll();
@@ -1536,7 +1537,7 @@ Work in the open Blender file: build it step by step with clean, named objects a
   clearOpenAIKey() { delete this.d.secrets.openaiKey; this.save(); this.log("OpenAI key removed", "info", "Pictures"); }
   imagesPublic() {
     const S = this.d.settings, u = this.d.imageUsage || {};
-    return { set: !!this.d.secrets.openaiKey, mode: S.imageMode === "auto" ? "auto" : "manual", model: S.imageModel || IMAGE_MODELS[0], quality: S.imageQuality || "medium", cap: S.imageDailyCap || 30, today: u.day === today() ? u.n : 0, models: IMAGE_MODELS, needs: this.pictureNeeds(), folder: this.imageDir() };
+    return { set: !!this.d.secrets.openaiKey, mode: S.imageMode === "auto" ? "auto" : "manual", model: S.imageModel || IMAGE_MODELS[0], quality: S.imageQuality || "medium", cap: S.imageDailyCap || 30, today: u.day === today() ? u.n : 0, models: IMAGE_MODELS, needs: this.pictureNeeds(), folder: this.imageDir(), waiting: (this._picWait || []).map((w) => w.id) };
   }
   /* --- the picture list: the team writes down the pictures it needs, the user makes them (e.g. in ChatGPT) and saves them --- */
   _needName(filename) {
@@ -1551,7 +1552,56 @@ Work in the open Blender file: build it step by step with clean, named objects a
   }
   pictureNeeds() {
     const pid = this.d.settings.activeProjectId || null, dir = path.join(this.workDir(), "images");
-    return (this.d.pictureNeeds || []).filter((n) => n.projectId === pid).map((n) => ({ ...n, copy: this._needPrompt(n), done: fs.existsSync(path.join(dir, n.filename)) }));
+    return (this.d.pictureNeeds || []).filter((n) => n.projectId === pid).map((n) => ({ ...n, copy: this._needPrompt(n), done: this._picSaved(dir, n.filename) }));
+  }
+  /** A picture counts as saved under its name with any picture ending (ChatGPT may give .png, .jpg or .webp). */
+  _picSaved(dir, filename) { const b = filename.replace(/\.[a-z]+$/i, ""); return [".png", ".jpg", ".jpeg", ".webp"].some((e) => fs.existsSync(path.join(dir, b + e))); }
+  downloadsDir() { return process.env.VYRON_DOWNLOADS || path.join(os.homedir(), "Downloads"); }
+  /**
+   * "Open in ChatGPT": the prompt is filled in for the user, who presses Enter and Download themself. VYRON then
+   * watches the Downloads folder for a while and puts the next new picture into the images folder under the right name.
+   */
+  pictureOpen(id) {
+    const n = this.pictureNeeds().find((x) => x.id === id);
+    if (!n) throw new Error("That picture isn't on the list anymore.");
+    this._picWait = (this._picWait || []).filter((w) => w.id !== id);
+    this._picWait.push({ id, since: now() });
+    this._picSeen = this._picSeen || new Map();
+    this._picScan(true);
+    if (!this._picTimer) this._picTimer = setInterval(() => this._picScan(), this._picEvery || 1500);
+    this.changed();
+    return { url: "https://chatgpt.com/?q=" + encodeURIComponent(n.copy) };
+  }
+  pictureStopWaiting(id) { this._picWait = (this._picWait || []).filter((w) => !id || w.id !== id); this.changed(); }
+  _picScan(first) {
+    const waits = (this._picWait = (this._picWait || []).filter((w) => now() - w.since < 15 * 60 * 1000));
+    if (!waits.length) { clearInterval(this._picTimer); this._picTimer = null; return; }
+    let files = [];
+    try { files = fs.readdirSync(this.downloadsDir()); } catch { return; }
+    const oldest = Math.min(...waits.map((w) => w.since)) - 3000;
+    const fresh = [];
+    for (const f of files) {
+      if (!/\.(png|jpe?g|webp)$/i.test(f)) continue; // not .crdownload/.tmp: still downloading
+      const p = path.join(this.downloadsDir(), f);
+      let st; try { st = fs.statSync(p); } catch { continue; }
+      if (!st.isFile() || st.mtimeMs < oldest || st.size < 100) continue;
+      const key = p + "|" + st.mtimeMs, last = this._picSeen.get(p);
+      if (first || !last) { this._picSeen.set(p, { key, size: st.size, used: last?.used && last.key === key }); continue; } // wait one more look: is it finished?
+      if (last.used && last.key === key) continue;
+      if (last.size !== st.size || last.key !== key) { this._picSeen.set(p, { key, size: st.size }); continue; }
+      fresh.push({ p, f, t: st.mtimeMs, key, size: st.size });
+    }
+    fresh.sort((a, b) => a.t - b.t);
+    for (const c of fresh) {
+      const w = this._picWait.shift(); if (!w) break;
+      const n = (this.d.pictureNeeds || []).find((x) => x.id === w.id); if (!n) continue;
+      const dir = this.imageDir(), ext = path.extname(c.f).toLowerCase().replace(".jpeg", ".jpg"), name = n.filename.replace(/\.[a-z]+$/i, "") + ext;
+      try { fs.copyFileSync(c.p, path.join(dir, name)); } catch (e) { this.log(`Couldn't take ${c.f}: ${e.message}`, "warn", "Pictures"); this._picWait.unshift(w); break; }
+      this._picSeen.set(c.p, { key: c.key, size: c.size, used: true });
+      this.log(`Picture saved: ${c.f} → images/${name}`, "ok", "Pictures");
+      this.emit("alert", { kind: "done", title: "Picture saved", body: `${name} is in the images folder — the team can use it.`, at: now() });
+    }
+    this.changed();
   }
   /** Tool for the team: add a picture the game needs to the list (no cost). */
   pictureRequest(o = {}) {
