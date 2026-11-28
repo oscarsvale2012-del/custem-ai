@@ -206,7 +206,11 @@ class ControlServer {
     tool("vyron_image_edit", "Make a changed copy of a picture from the project's images folder (the original stays)." + imgNote, { image: z.string().describe("File name in the images folder"), prompt: z.string().describe("What to change, exactly"), ...imgOpts }, async (a) => {
       const r = await this.call("imageEdit", a); return { __image: r.b64, mime: "image/png", text: r.text };
     });
-    tool("vyron_image_list", "The pictures in the project's images folder, and how many may still be made today.", {}, async () => this.call("imageList"));
+    tool("vyron_image_list", "The pictures in the project's images folder, which ones are still needed, whether pictures are made by the user (free) or automatically (paid), and how many may still be made today.", {}, async () => this.call("imageList"));
+    tool("vyron_picture_request", "Free: add a picture the game needs to the user's picture list in VYRON. The user makes it (e.g. in ChatGPT) from your description and saves it in the project's images folder under this file name. Go on with other work meanwhile.", {
+      filename: z.string().describe("Simple file name it must be saved as, e.g. shop_icon.png"), prompt: z.string().describe("One exact English description to paste into a picture maker: subject, style, colours, framing"),
+      size: z.enum(["1024x1024", "1536x1024", "1024x1536"]).optional(), transparent: z.boolean().optional().describe("Needs a transparent background (icons, effects)"), role: z.string().optional().describe("Your role name"),
+    }, async (a) => this.call("pictureRequest", a));
     const xy = { x: z.number().describe("x in pixels of the latest vyron_pc_screenshot"), y: z.number().describe("y in pixels of the latest vyron_pc_screenshot") };
     const pcNote = " Only works when the user turned on PC control in VYRON; they may have to approve it.";
     tool("vyron_pc_screenshot", "See the user's whole screen (all monitors). Use before clicking: coordinates for the other vyron_pc_ tools are pixels in this image." + pcNote, {}, async () => {

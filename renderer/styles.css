@@ -654,6 +654,10 @@ body.noanim .quiz.in,body.noanim .quiz.in .quiz-body,body.noanim .quiz.in .gs-op
 /* Questions and messages are always on top — also over the first-run setup and the quiz */
 .pc-asks{z-index:97}.pc-bar{z-index:96}#toasts{z-index:95}
 body:has(.pc-asks) #toasts{right:auto;left:18px}
+/* picture list */
+.pic-need{padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface);display:flex;flex-direction:column;gap:8px}
+.pic-need.done{opacity:.7}
+.pic-prompt{font-size:12px;white-space:pre-wrap;max-height:84px;overflow:auto;background:var(--surface-2);border-radius:8px;padding:8px 10px}
 /* emergency stop */
 .btn.estop{background:#d92d3a;border-color:transparent;color:#fff;font-weight:600}.btn.estop:hover{background:#ef4150;color:#fff}.btn.estop svg{width:15px;height:15px}
 

@@ -177,7 +177,7 @@ class Backend extends EventEmitter {
   }
 
   saveSettings(patch) {
-    for (const k of ["animations", "reduceEffects", "theme", "claudeAccess", "claudeModel", "claudeParallel", "teamParallel", "mapFirst", "imageModel", "imageQuality", "imageDailyCap", "pcControl", "keepRunning", "notifyStyle", "sounds", "volume", "soundMap", "themeId", "themeLook", "uiSounds", "uiHover", "uiPack", "blender", "autoApprove", "usageStyle", "autoOpenBlender", "autoConnectBlender", "blenderStartPrompt", "blenderExe", "hotkeysOn"]) if (k in patch) this.d.settings[k] = patch[k];
+    for (const k of ["animations", "reduceEffects", "theme", "claudeAccess", "claudeModel", "claudeParallel", "teamParallel", "mapFirst", "imageModel", "imageQuality", "imageDailyCap", "imageMode", "pcControl", "keepRunning", "notifyStyle", "sounds", "volume", "soundMap", "themeId", "themeLook", "uiSounds", "uiHover", "uiPack", "blender", "autoApprove", "usageStyle", "autoOpenBlender", "autoConnectBlender", "blenderStartPrompt", "blenderExe", "hotkeysOn"]) if (k in patch) this.d.settings[k] = patch[k];
     const S = this.d.settings;
     const hk0 = JSON.stringify([S.hotkeysOn, S.hotkeys]);
     if (patch.hotkeys && typeof patch.hotkeys === "object") {
@@ -214,6 +214,7 @@ class Backend extends EventEmitter {
     S.mapFirst = S.mapFirst !== false; // on unless turned off
     if (!IMAGE_MODELS.includes(S.imageModel)) S.imageModel = IMAGE_MODELS[0];
     if (!["low", "medium", "high"].includes(S.imageQuality)) S.imageQuality = "medium";
+    S.imageMode = S.imageMode === "auto" ? "auto" : "manual"; // free (the user makes them) unless they choose automatic
     S.imageDailyCap = Math.min(500, Math.max(1, Math.round(Number(S.imageDailyCap) || 30)));
     this.claude.pump();
     this.d.settings.claudeModel = String(this.d.settings.claudeModel || "").replace(/[^\w.:\-[\]]/g, "").slice(0, 60);
@@ -1535,8 +1536,39 @@ Work in the open Blender file: build it step by step with clean, named objects a
   clearOpenAIKey() { delete this.d.secrets.openaiKey; this.save(); this.log("OpenAI key removed", "info", "Pictures"); }
   imagesPublic() {
     const S = this.d.settings, u = this.d.imageUsage || {};
-    return { set: !!this.d.secrets.openaiKey, model: S.imageModel || IMAGE_MODELS[0], quality: S.imageQuality || "medium", cap: S.imageDailyCap || 30, today: u.day === today() ? u.n : 0, models: IMAGE_MODELS };
+    return { set: !!this.d.secrets.openaiKey, mode: S.imageMode === "auto" ? "auto" : "manual", model: S.imageModel || IMAGE_MODELS[0], quality: S.imageQuality || "medium", cap: S.imageDailyCap || 30, today: u.day === today() ? u.n : 0, models: IMAGE_MODELS, needs: this.pictureNeeds(), folder: this.imageDir() };
   }
+  /* --- the picture list: the team writes down the pictures it needs, the user makes them (e.g. in ChatGPT) and saves them --- */
+  _needName(filename) {
+    let name = String(filename || "").trim();
+    if (path.basename(name) !== name || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(name)) throw new Error("filename must be a simple name like shop_icon.png (letters, numbers, . _ -).");
+    return /\.png$/i.test(name) ? name : name + ".png";
+  }
+  /** Ready to paste into ChatGPT (or any picture maker): the description plus the shape and background it must have. */
+  _needPrompt(n) {
+    const shape = { "1536x1024": "wide (3:2)", "1024x1536": "tall (2:3)" }[n.size] || "square (1:1)";
+    return `${n.prompt}\n\nMake it ${shape}${n.transparent ? " with a transparent background (PNG)" : ""}. No text, letters, logos or watermarks. Original design.`;
+  }
+  pictureNeeds() {
+    const pid = this.d.settings.activeProjectId || null, dir = path.join(this.workDir(), "images");
+    return (this.d.pictureNeeds || []).filter((n) => n.projectId === pid).map((n) => ({ ...n, copy: this._needPrompt(n), done: fs.existsSync(path.join(dir, n.filename)) }));
+  }
+  /** Tool for the team: add a picture the game needs to the list (no cost). */
+  pictureRequest(o = {}) {
+    const filename = this._needName(o.filename), prompt = String(o.prompt || "").trim();
+    if (!prompt) throw new Error("Write the exact description of the picture.");
+    if (prompt.length > 4000) throw new Error("Keep the description under 4,000 characters.");
+    const pid = this.d.settings.activeProjectId || null, list = (this.d.pictureNeeds = this.d.pictureNeeds || []);
+    const n = { id: uid("pic"), projectId: pid, filename, prompt, size: ["1024x1024", "1536x1024", "1024x1536"].includes(o.size) ? o.size : "1024x1024", transparent: !!o.transparent, role: clip(String(o.role || ""), 40), at: now() };
+    const i = list.findIndex((x) => x.projectId === pid && x.filename.toLowerCase() === filename.toLowerCase());
+    if (i >= 0) list[i] = { ...n, id: list[i].id }; else list.push(n);
+    this.d.pictureNeeds = list.slice(-300);
+    this.save(); this.changed();
+    const done = fs.existsSync(path.join(this.imageDir(), filename));
+    return done ? `${filename} is already in the images folder — use it.` : `Added to the user's picture list. Go on with other work; use images/${filename} once it's there (check with vyron_image_list).`;
+  }
+  pictureRemove(id) { this.d.pictureNeeds = (this.d.pictureNeeds || []).filter((n) => n.id !== id); this.save(); this.changed(); }
+  pictureOpenFolder() { const d = this.imageDir(); if (!this.host.openPath) throw new Error("Open this folder yourself: " + d); return this.host.openPath(d); }
   imageDir() { const d = path.join(this.workDir(), "images"); fs.mkdirSync(d, { recursive: true }); return d; }
   _imageName(filename) {
     let name = String(filename || "picture.png").trim();
@@ -1580,6 +1612,7 @@ Work in the open Blender file: build it step by step with clean, named objects a
   }
   /** The team's "make a picture" tool: saved as a PNG in the project's images folder. */
   async imageGenerate(o = {}) {
+    if (this.d.settings.imageMode !== "auto") throw new Error("The user makes the pictures themself (free). Don't make it: add it to their list with vyron_picture_request (file name + exact description), and use it once it's in the images folder.");
     const body = this._imageBody(o), out = this._imageName(o.filename);
     const b64 = await this._openaiImage("generations", body);
     fs.writeFileSync(out, Buffer.from(b64, "base64"));
@@ -1592,6 +1625,7 @@ Work in the open Blender file: build it step by step with clean, named objects a
     const rel = path.relative(dir, src);
     if (!o.image || rel.startsWith("..") || path.isAbsolute(rel)) throw new Error("Only pictures in the project's images folder can be changed: " + dir);
     if (!fs.existsSync(src) || !fs.statSync(src).isFile()) throw new Error("That picture isn't in the images folder.");
+    if (this.d.settings.imageMode !== "auto") throw new Error("The user makes the pictures themself (free). Ask for the changed picture with vyron_picture_request instead.");
     const ext = path.extname(src).toLowerCase(), mime = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" }[ext];
     if (!mime) throw new Error("Use a PNG, JPG or WEBP picture.");
     if (fs.statSync(src).size > 15 * 1024 * 1024) throw new Error("The picture must be smaller than 15 MB.");
@@ -1604,7 +1638,8 @@ Work in the open Blender file: build it step by step with clean, named objects a
   }
   imageList() {
     const dir = this.imageDir(), files = fs.readdirSync(dir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f));
-    return { folder: dir, pictures: files, today: this.imagesPublic().today, limit: this.imagesPublic().cap };
+    const P = this.imagesPublic();
+    return { folder: dir, pictures: files, mode: P.mode === "auto" ? "automatic (paid, vyron_image_generate)" : "the user makes them (free, vyron_picture_request)", stillNeeded: P.needs.filter((n) => !n.done).map((n) => n.filename), today: P.today, limit: P.cap };
   }
   setRobloxApiKey(key) {
     key = String(key || "").trim();

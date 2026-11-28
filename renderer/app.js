@@ -642,6 +642,16 @@ function testModelPanel() {
     ${t ? `<div class="row" style="gap:10px"><span class="spinner"></span><div class="grow ell" style="font-size:12.5px"><b>${esc(t.title.replace(/^Test model: /, ""))}</b> <span class="faint">— ${t.queued ? "waiting for a free Claude" : esc(roleDoing(t) || "building")}</span></div><button class="btn sm" data-act="openTask" data-id="${t.id}">Watch</button><button class="btn sm danger" data-act="claudeStop" data-id="${t.id}">${ic("x")}Stop</button></div>` : `<div class="row" style="gap:8px"><input class="input grow" id="tmText" placeholder="e.g. a jet with a lava engine, a galaxy pet dragon, an ice crate"><button class="btn primary" data-act="testModel" ${found ? "" : "disabled"}>${ic("bolt")}Build test model</button></div>`}
     <div class="faint" style="font-size:11.5px">${found ? "A picture shows up under “Waiting for your OK” when it's done. Not good? Ask for changes there." : "Connect Blender first."}</div></div>`;
 }
+/** Blender & Builds: the pictures the team needs, made by you (e.g. in ChatGPT) and saved in the images folder. */
+function pictureListPanel() {
+  const P = S.images || {}, needs = P.needs || [], open = needs.filter((n) => !n.done).length;
+  if (!needs.length && P.mode === "auto") return "";
+  const row = (n) => `<div class="pic-need ${n.done ? "done" : ""}"><div class="row" style="gap:10px"><span class="chip ${n.done ? "ok" : ""}"><span class="dot ${n.done ? "connected" : "unknown"}"></span>${n.done ? "Saved" : "Needed"}</span><b class="mono grow ell">${esc(n.filename)}</b>${n.role ? `<span class="faint" style="font-size:11.5px">${esc(n.role)}</span>` : ""}
+      ${n.done ? "" : `<button class="btn sm primary" data-act="picCopy" data-id="${n.id}">${ic("copy")}Copy prompt</button>`}<button class="btn sm ghost icon" data-act="picRemove" data-id="${n.id}" title="Remove from the list">${ic("x")}</button></div>
+    ${n.done ? "" : `<div class="faint pic-prompt">${esc(n.copy)}</div>`}</div>`;
+  return `<div class="panel pad stack"><div class="row" style="gap:12px"><span class="role-ic big r-ui">${ic("image")}</span><div class="grow"><div class="h3">Pictures to make ${open ? `<span class="count-pill">${open}</span>` : ""}</div><div class="faint" style="font-size:12.5px">1. Copy a prompt  2. Paste it into ChatGPT  3. Download the picture and save it in the images folder with exactly that file name. VYRON ticks it off and the team uses it.</div></div><button class="btn sm" data-act="picFolder">${ic("folder")}Open images folder</button></div>
+    ${needs.length ? needs.map(row).join("") : `<div class="faint" style="font-size:12.5px">Nothing yet — the team adds pictures here while it builds your game.</div>`}</div>`;
+}
 VIEWS.blender = () => {
   const A = S.settings.autoApprove || {}, allOn = REV_KINDS.every(([k]) => A[k]);
   const R = S.reviews || [], pending = R.filter((r) => r.status === "pending"), done = R.filter((r) => r.status !== "pending");
@@ -653,6 +663,8 @@ VIEWS.blender = () => {
   </div>
   <div class="sp"></div>
   ${testModelPanel()}
+  <div class="sp"></div>
+  ${pictureListPanel()}
   <div class="sp"></div>
   <div class="row"><div class="h3 grow">Waiting for your OK ${pending.length ? `<span class="count-pill">${pending.length}</span>` : ""}</div></div><div class="sp" style="height:10px"></div>
   ${pending.length ? `<div class="rev-grid">${pending.map(reviewCard).join("")}</div>` : `<div class="panel">${empty("Nothing to check right now", "When the Builder & Modeler, UI Maker or Money Maker finishes something, a picture shows up here and they wait for your OK before it goes in the game.")}</div>`}
@@ -983,8 +995,10 @@ function devexPanel() {
 /* ---------- settings ---------- */
 /** Settings → Pictures: the team makes pictures with the user's own OpenAI key. */
 function picturesPanel() {
-  const P = S.images || {}, s = S.settings;
-  return `<div class="panel pad stack"><div class="row" style="gap:12px"><div class="ava" style="border-radius:10px">${ic("image")}</div><div class="grow"><div class="h3">Pictures</div><div class="faint" style="font-size:12.5px">The UI Maker and Builder can make icons, game icons, thumbnails and textures with OpenAI's image models.</div></div><span class="chip ${P.set ? "ok" : ""}"><span class="dot ${P.set ? "connected" : "unknown"}"></span>${P.set ? "On" : "Off"}</span></div>
+  const P = S.images || {}, s = S.settings, auto = P.mode === "auto";
+  return `<div class="panel pad stack"><div class="row" style="gap:12px"><div class="ava" style="border-radius:10px">${ic("image")}</div><div class="grow"><div class="h3">Pictures</div><div class="faint" style="font-size:12.5px">Icons, game icons, thumbnails and textures for your games.</div></div></div>
+    <div class="seg" style="width:100%">${[["manual", "I make them in ChatGPT (free)"], ["auto", "Automatic with my OpenAI key (paid)"]].map(([k, l]) => `<button style="flex:1" class="${(P.mode || "manual") === k ? "on" : ""}" data-act="setting" data-key="imageMode" data-val="${k}">${l}</button>`).join("")}</div>
+    <div class="faint" style="font-size:12px">${auto ? (P.set ? "The team makes pictures by itself with your key." : "Add your OpenAI key below, or the team can't make pictures.") : "The team writes the pictures it needs on a list in Blender &amp; Builds, with a prompt to copy into ChatGPT. Nothing is paid."}</div>
     ${P.set ? `<div class="row" style="gap:8px"><span class="grow faint" style="font-size:12.5px">OpenAI key saved on this PC (encrypted). ${P.today || 0} of ${P.cap} pictures made today.</span><button class="btn sm ghost danger" data-act="clearOpenAIKey">Remove key</button></div>`
       : `<div class="row" style="gap:8px"><input class="input grow" type="password" id="openaiKey" placeholder="Paste your OpenAI API key (sk-…)" autocomplete="off"><button class="btn primary" data-act="saveOpenAIKey">Save key</button></div>
       <div class="faint" style="font-size:12px">Make a key at platform.openai.com → API keys. API use is paid separately from ChatGPT; set a monthly limit there. If you're under 18, ask a parent to set up the account and billing. The key stays on this PC: it isn't synced to your VYRON account and the AIs never see it.</div>`}
@@ -1268,6 +1282,9 @@ const ACT = {
   async unlinkRoblox() { if (confirm("Unlink your Roblox account and sign it out of VYRON?")) { await call("unlinkRoblox"); toast("Roblox account unlinked"); } },
   async refreshRevenue() { await call("refreshRevenue", true); },
   revTf: (el) => { ui.revTf = el.dataset.id; render(); },
+  async picCopy(el) { const n = (S.images?.needs || []).find((x) => x.id === el.dataset.id); if (!n) return; try { await navigator.clipboard.writeText(n.copy); toast("Prompt copied — paste it into ChatGPT, then save the picture as " + n.filename); } catch { toast("Couldn't copy — select the text and copy it yourself", "error"); } },
+  async picRemove(el) { await call("pictureRemove", el.dataset.id); },
+  async picFolder() { try { await call("pictureOpenFolder"); } catch (e) { /* toasted */ } },
   async saveOpenAIKey() { const k = val("openaiKey"); if (!k.trim()) return; await call("setOpenAIKey", k); if ($("#openaiKey")) $("#openaiKey").value = ""; toast("OpenAI key saved — the team can make pictures"); },
   async clearOpenAIKey() { if (confirm("Remove the OpenAI key? The team can't make pictures until you add one again.")) await call("clearOpenAIKey"); },
   async saveRbxKey() { const k = val("rbxKey"); if (!k.trim()) return; await call("setRobloxApiKey", k); $("#rbxKey").value = ""; toast("API key saved — loading game analytics"); },

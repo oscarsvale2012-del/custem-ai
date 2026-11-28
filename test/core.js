@@ -430,9 +430,27 @@ const reply = (input) => [
     const tool = (name, args) => client.callTool({ name, arguments: args || {} });
     try {
       const off = await tool("vyron_image_generate", { prompt: "a crate icon" });
-      assert(off.isError && /hasn't added an OpenAI API key/.test(off.content[0].text) && !calls.length, "off without a key, nothing is sent");
+      assert(off.isError && /vyron_picture_request|hasn't added an OpenAI API key/.test(off.content[0].text) && !calls.length, "off without a key, nothing is sent");
       await assert.rejects(dispatch(ctx, "setOpenAIKey", ["hello"]), /doesn't look like an OpenAI API key/);
       await dispatch(ctx, "setOpenAIKey", [KEY]);
+      // free by default: the team asks the user, and never pays without "automatic"
+      assert.equal(be.publicState().images.mode, "manual");
+      const freeTry = await tool("vyron_image_generate", { prompt: "a crate icon" });
+      assert(freeTry.isError && /vyron_picture_request/.test(freeTry.content[0].text) && !calls.length, "manual mode never calls OpenAI");
+      const req = await tool("vyron_picture_request", { filename: "coin_icon", prompt: "A chunky gold coin, studded toy style", transparent: true, role: "UI Maker" });
+      assert(!req.isError && /Added to the user's picture list/.test(req.content[0].text));
+      await tool("vyron_picture_request", { filename: "coin_icon.png", prompt: "A chunky gold coin, studded toy style, shiny", transparent: true });
+      let needs = be.publicState().images.needs;
+      assert(needs.length === 1 && needs[0].filename === "coin_icon.png" && /shiny/.test(needs[0].prompt) && !needs[0].done, "one entry per file name, the newest description");
+      assert(/transparent background \(PNG\)/.test(needs[0].copy) && /No text, letters, logos/.test(needs[0].copy) && /square/.test(needs[0].copy), "a ready-to-paste prompt");
+      assert((await tool("vyron_picture_request", { filename: "../x.png", prompt: "y" })).isError, "no paths");
+      fs.writeFileSync(path.join(be.imageDir(), "coin_icon.png"), "png");
+      needs = be.publicState().images.needs;
+      assert(needs[0].done, "ticked off when the user saved it");
+      assert.deepEqual(JSON.parse((await tool("vyron_image_list")).content[0].text).stillNeeded, []);
+      await dispatch(ctx, "pictureRemove", [needs[0].id]);
+      assert.equal(be.publicState().images.needs.length, 0);
+      await dispatch(ctx, "saveSettings", [{ imageMode: "auto" }]);
       const st = JSON.stringify(be.publicState()) + JSON.stringify(be.exportForAccount());
       assert(be.publicState().images.set && !st.includes(KEY), "the key never reaches the app's screen or the account sync");
       const r = await tool("vyron_image_generate", { prompt: "a blocky red crate icon", filename: "crate_icon.png", transparent: true });
