@@ -3,6 +3,8 @@
 // turned on "require sign-in" and is signed out is everything else locked.
 const METHODS = [
   "publicState", "saveSettings",
+  "trackerSet", "trackerAddCreator", "trackerRemoveCreator", "trackerCheck", "trackerSeen", "trackerClear",
+  "timerAdd", "timerRemove", "timerRestart", "timerPause", "timerClearDone",
   "claudeSend", "claudeStop", "claudeNewChat", "claudeNewTask", "claudeRemoveTask", "claudeStartTask", "claudeLogin", "claudeCheck", "pcAnswer", "pcRevoke",
   "reviewDecide", "setAuto", "reviewImage", "clearReviews",
   "teamPlan", "teamRevise", "teamAccept", "teamSetRole", "teamDiscard", "setTeamRoles", "emergencyStop", "teamResume", "teamMapDone", "pauseAll", "resumeAll",

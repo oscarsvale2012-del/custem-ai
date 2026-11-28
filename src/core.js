@@ -122,11 +122,13 @@ class Backend extends EventEmitter {
     this.refreshRates().catch(() => {});
     this.refreshRevenue(false).catch(() => {});
     this.claude.checkAuth().catch(() => {});
+    this.trackerStart();
+    this._timerTick();
     this.changed();
   }
 
   async shutdown() {
-    clearInterval(this._picTimer); clearInterval(this._studioTimer); clearInterval(this._blenderTimer);
+    clearInterval(this._picTimer); clearInterval(this._studioTimer); clearInterval(this._blenderTimer); this.toolsStop();
     this._picTimer = null; clearInterval(this._revTimer); clearInterval(this._rateTimer); clearInterval(this._syncT);
     if (this._dirty) await this.accountPush().catch(() => {});
     this.claude.shutdown();
@@ -159,6 +161,8 @@ class Backend extends EventEmitter {
       reviews: this.d.reviews.slice(-60).reverse().map(({ file, ...r }) => ({ ...r, hasImage: !!file })),
       discord: { set: !!this.d.secrets.discordWebhook, lastError: this.discordError || null },
       images: this.imagesPublic(),
+      tracker: this.trackerPublic(),
+      timers: this.timersPublic(),
       studioError: this.studioError,
       revenue: this.revenuePublic(),
       rates: this.d.rates,
@@ -1870,4 +1874,5 @@ function pcDescribe(kind, a) {
   return kind;
 }
 
+require("./extras").install(Backend); // Roblox Tracker and Timers
 module.exports = { Backend };

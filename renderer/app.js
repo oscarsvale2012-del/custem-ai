@@ -78,9 +78,16 @@ ICON.claude = '<path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4M5.3 5.3l2.8 2.8M1
 ICON.ideas = '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>';
 ICON.stop = '<rect x="6" y="6" width="12" height="12" rx="2"/>';
 ICON.check = '<path d="m5 12 5 5 9-10"/>';
+ICON.home = '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/>';
+ICON.tracker = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/><path d="M12 12 18.5 5.5"/>';
+ICON.timers = '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4.2l2.6 1.6M9.5 2.5h5M19 6l1.5-1.5"/>';
+ICON.gamemaker = '<rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7.5 10.5v4M5.5 12.5h4"/><circle cx="15.5" cy="11.5" r="1"/><circle cx="17.8" cy="13.8" r="1"/>';
 
-const PAGES = [["dashboard", "Dashboard"], ["claude", "Claude"], ["ideas", "Game Ideas"], ["projects", "Projects & Studio"], ["blender", "Blender & Builds"], ["revenue", "Revenue"], ["settings", "Settings"]];
+const PAGES = [["home", "Home"], ["dashboard", "Dashboard"], ["claude", "Claude"], ["ideas", "Game Ideas"], ["projects", "Projects & Studio"], ["blender", "Blender & Builds"], ["revenue", "Revenue"], ["tracker", "Roblox Tracker"], ["timers", "Timers"], ["settings", "Settings"]];
+/** The sidebar: Home, the Game Maker (everything for building games), the tools, Settings. */
+const NAV_GROUPS = [[null, ["home"]], ["VYRON Game Maker", ["dashboard", "claude", "ideas", "projects", "blender", "revenue"]], ["Tools", ["tracker", "timers"]], [null, ["settings"]]];
 const SUB = {
+  home: "Everything in VYRON", tracker: "Get pinged the moment Roblox drops a new item", timers: "Countdowns that ping you when they end",
   dashboard: "Your game studio at a glance", claude: "Talk to Claude — it controls VYRON and Roblox Studio for you", ideas: "Pick ideas and let Claude build them",
   projects: "Your Roblox games and the Studio connection", blender: "See what the team made and approve it before it goes in the game", revenue: "Robux, pending earnings and DevEx value in kroner", settings: "Claude access, appearance and account",
 };
@@ -89,11 +96,11 @@ const SUB = {
 let S = null;
 let desktop = false;
 let IDEAS = [];
-const ui = { route: lsGet("route") || "dashboard", ideaCat: "All", ideaQ: "", ideaTab: "library", drawer: null, tasksHidden: lsGet("tasksHidden") === "1" };
+const ui = { route: lsGet("route") || "home", ideaCat: "All", ideaQ: "", ideaTab: "library", drawer: null, tasksHidden: lsGet("tasksHidden") === "1" };
 /** Hide the left sidebar (all the tabs) for a bigger chat — button top left or Ctrl+B. */
 function setNavHidden(on) { document.body.classList.toggle("nav-hidden", !!on); lsSet("navHidden", on ? "1" : ""); }
 setNavHidden(lsGet("navHidden") === "1");
-if (!PAGES.some((p) => p[0] === ui.route)) ui.route = "dashboard";
+if (!PAGES.some((p) => p[0] === ui.route)) ui.route = "home";
 function lsGet(k) { try { return localStorage.getItem("vy." + k); } catch { return null; } }
 function lsSet(k, v) { try { localStorage.setItem("vy." + k, v); } catch { /* ignore */ } }
 const activeProject = () => S.projects.find((p) => p.id === S.activeProjectId) || null;
@@ -224,8 +231,9 @@ function draw() {
 }
 
 function drawNav() {
-  const counts = { blender: (S.reviews || []).filter((r) => r.status === "pending").length, ideas: S.ideas.picked.length, claude: S.claude.running + S.claude.queued };
-  morph($("#nav"), PAGES.map(([k, label]) => `<div class="nav ${ui.route === k ? "on" : ""}" data-go="${k}">${ic(k === "projects" ? "roblox" : k === "blender" ? "cube" : k)}${label}${counts[k] ? `<span class="count">${counts[k]}</span>` : ""}</div>`).join(""));
+  const counts = { blender: (S.reviews || []).filter((r) => r.status === "pending").length, ideas: S.ideas.picked.length, claude: S.claude.running + S.claude.queued, tracker: S.tracker?.newCount || 0, timers: (S.timers || []).filter((t) => !t.fired && !t.paused).length };
+  const label = (k) => PAGES.find((p) => p[0] === k)[1];
+  morph($("#nav"), NAV_GROUPS.map(([head, keys]) => `${head ? `<div class="nav-sec">${esc(head)}</div>` : ""}${keys.map((k) => `<div class="nav ${ui.route === k ? "on" : ""}" data-go="${k}">${ic(k === "projects" ? "roblox" : k === "blender" ? "cube" : k)}${label(k)}${counts[k] ? `<span class="count">${counts[k]}</span>` : ""}</div>`).join("")}`).join(""));
   const p = activeProject();
   const C = S.claude;
   morph($("#sideFoot"), `
@@ -370,6 +378,84 @@ function claudeSetupCard() {
   if (C.auth && !C.auth.loggedIn) return `<div class="panel pad row" style="gap:14px;border-color:rgba(255,200,120,.35)"><span class="dot unknown"></span><div class="grow"><b>Sign in to Claude once</b><div class="muted" style="font-size:12.5px">A window opens where you sign in with your Claude account (in your browser). VYRON never sees your password.</div></div><button class="btn primary" data-act="claudeLogin">${ic("claude")}Sign in to Claude</button><button class="btn sm ghost" data-act="claudeCheck">${ic("refresh")}</button></div>`;
   return "";
 }
+
+/* ---------------- Home, Roblox Tracker, Timers ---------------- */
+/** "2h 05m", "4m 09s", "0:42" — the live text of a countdown (kept up to date every second, see the ticker below). */
+function left(ms) {
+  if (ms <= 0) return "now";
+  const s = Math.ceil(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+  return d ? `${d}d ${h}h ${String(m).padStart(2, "0")}m` : h ? `${h}h ${String(m).padStart(2, "0")}m ${String(x).padStart(2, "0")}s` : `${m}:${String(x).padStart(2, "0")}`;
+}
+const countdown = (ends, paused) => paused ? `<span class="mono">${left(paused)}</span>` : `<span class="mono" data-ends="${ends}">${left(ends - Date.now())}</span>`;
+setInterval(() => {
+  for (const el of document.querySelectorAll("[data-ends]")) { const t = left(Number(el.dataset.ends) - Date.now()); if (el.textContent !== t) el.textContent = t; }
+  for (const el of document.querySelectorAll("[data-bar]")) el.style.width = Math.max(0, Math.min(100, 100 - ((Number(el.dataset.bar) - Date.now()) / Number(el.dataset.len)) * 100)).toFixed(1) + "%";
+}, 1000);
+
+VIEWS.home = () => {
+  const p = activeProject(), C = S.claude, T = S.tracker || {}, tm = (S.timers || []).filter((t) => !t.fired && !t.paused).sort((a, b) => a.ends - b.ends);
+  const newest = (T.items || []).find((i) => i.isNew) || (T.items || [])[0];
+  const card = (go, icon, title, sub, body, cls = "") => `<div class="panel pad stack home-card ${cls}" data-go="${go}"><div class="row" style="gap:12px"><span class="home-ic">${ic(icon)}</span><div class="grow"><div class="h3">${title}</div><div class="faint" style="font-size:12.5px">${sub}</div></div><span class="home-go">${ic("chev")}</span></div>${body}</div>`;
+  return `<div class="home-hero"><img src="icon.svg" alt=""><div><div class="h2">VYRON</div><div class="faint">Pick what you want to do.</div></div></div>
+  <div class="grid" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)">
+    ${card("dashboard", "gamemaker", "VYRON Game Maker", "Claude and the team build your Roblox games", `<div class="gm-title">Build your next Roblox game</div><div class="faint" style="font-size:13px;max-width:440px">Chat with Claude, pick game ideas, let the team build in Studio and Blender, check what they made and follow your Robux.</div><div class="row" style="gap:10px;flex-wrap:wrap">${p ? `<span class="chip">${ic("roblox")}${esc(p.game?.name || p.name)}</span>` : `<span class="chip">No project yet</span>`}<span class="chip"><span class="dot ${claudeDot()}"></span>${C.busy ? `${C.running} working` : "Claude ready"}</span><span class="chip">${S.ideas.picked.length} ideas picked</span>${(S.reviews || []).some((r) => r.status === "pending") ? `<span class="chip warn">Something to check</span>` : ""}</div>`, "big")}
+    <div class="stack">
+      ${card("tracker", "tracker", "Roblox Tracker", T.on ? `Watching ${T.creators?.length || 0} creator${T.creators?.length === 1 ? "" : "s"} · every ${T.every < 60 ? T.every + " s" : T.every / 60 + " min"}` : "Off", newest ? `<div class="row" style="gap:10px">${newest.thumb ? `<img class="tr-thumb sm" src="${esc(newest.thumb)}" alt="">` : ""}<div class="grow ell"><b>${esc(newest.name)}</b><div class="faint" style="font-size:12px">${newest.isNew ? "New · " : "Latest · "}${esc(newest.priceText)}</div></div>${T.newCount ? `<span class="count-pill">${T.newCount} new</span>` : ""}</div>` : `<div class="faint" style="font-size:12.5px">Looking at the catalog…</div>`)}
+      ${card("timers", "timers", "Timers", tm.length ? `${tm.length} running` : "No timers running", tm[0] ? `<div class="row"><b class="grow ell">${esc(tm[0].name)}</b>${countdown(tm[0].ends)}</div>` : `<div class="row" style="gap:8px">${[5, 15, 60].map((m) => `<button class="btn sm" data-act="tmAdd" data-min="${m}">${m < 60 ? m + " min" : "1 hour"}</button>`).join("")}</div>`)}
+    </div>
+  </div>`;
+};
+
+VIEWS.tracker = () => {
+  const T = S.tracker || {}, items = T.items || [], fresh = items.filter((i) => i.isNew), rest = items.filter((i) => !i.isNew);
+  if (T.newCount) setTimeout(() => call("trackerSeen").catch(() => {}), 1500); // looked at: the counter goes away
+  const item = (i) => `<div class="tr-item ${i.isNew ? "new" : ""}">
+    <div class="tr-img">${i.thumb ? `<img src="${esc(i.thumb)}" alt="" loading="lazy">` : ic("roblox")}${i.isNew ? `<span class="tr-new">NEW</span>` : ""}</div>
+    <b class="ell" title="${esc(i.name)}">${esc(i.name)}</b>
+    <div class="row" style="gap:6px;flex-wrap:wrap"><span class="chip ${i.price === 0 ? "ok" : ""}">${i.price === 0 ? "FREE" : esc(i.priceText)}</span>${i.limited ? `<span class="chip warn">${esc(i.limited)}</span>` : ""}<span class="faint" style="font-size:11.5px">${esc(i.kind)}</span></div>
+    ${i.offSale ? `<div class="faint" style="font-size:12px">Off sale in ${countdown(i.offSale)}</div>` : `<div class="faint" style="font-size:12px">${i.isNew ? "Found " + time(i.foundAt) : esc(i.creatorName)}</div>`}
+    <div class="row" style="gap:6px"><button class="btn sm primary grow" data-act="trOpen" data-url="${esc(i.url)}">Open in Roblox</button>${i.offSale && i.offSale > Date.now() ? `<button class="btn sm ghost icon" data-act="trRemind" data-at="${i.offSale}" data-name="${esc(i.name)}" data-url="${esc(i.url)}" title="Ping me 10 minutes before it goes off sale">${ic("timers")}</button>` : ""}</div></div>`;
+  return `<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+    <div class="panel pad stack">
+      <div class="row" style="gap:12px"><span class="home-ic">${ic("tracker")}</span><div class="grow"><div class="h3">Roblox Tracker ${T.checking ? '<span class="spinner"></span>' : ""}</div><div class="faint" style="font-size:12.5px">${T.on ? `Checks every ${T.every < 60 ? T.every + " seconds" : T.every / 60 + " minute" + (T.every === 60 ? "" : "s")} · last ${T.lastCheck ? time(T.lastCheck) : "—"}` : "Off — turn it on to get pinged"}</div></div><div class="toggle ${T.on ? "on" : ""}" data-act="trOn" title="Tracker on/off"></div></div>
+      ${T.error ? `<div class="chip bad" style="height:auto;padding:6px 10px;white-space:normal">${esc(T.error)}</div>` : ""}
+      <div class="row" style="gap:10px;flex-wrap:wrap"><span class="faint" style="font-size:12.5px">Check every</span><div class="seg">${(T.everyChoices || []).map((e) => `<button class="${T.every === e ? "on" : ""}" data-act="trEvery" data-id="${e}">${e < 60 ? e + "s" : e / 60 + "m"}</button>`).join("")}</div><div class="grow"></div><button class="btn sm" data-act="trCheck">${ic("search")}Check now</button></div>
+      <div class="row" style="gap:10px"><div class="toggle ${T.ping ? "on" : ""}" data-act="trPing"></div><span class="grow" style="font-size:13px">Ping me (pop-up + sound) when something new drops</span></div>
+      <div class="row" style="gap:10px"><div class="toggle ${T.freeOnly ? "on" : ""}" data-act="trFree"></div><span class="grow" style="font-size:13px">Only ping for FREE items</span></div>
+    </div>
+    <div class="panel pad stack">
+      <div class="h3">Who to watch</div>
+      <div class="row" style="gap:8px;flex-wrap:wrap">${(T.creators || []).map((c) => `<span class="chip">${c.type === "Group" ? ic("team") : ic("roblox")}${esc(c.name)}${c.ready ? "" : ' <span class="spinner"></span>'}<button class="x-mini" data-act="trRemove" data-id="${esc(c.key)}" title="Stop watching">×</button></span>`).join("") || `<span class="faint">Nobody — add someone below.</span>`}</div>
+      <div class="row" style="gap:8px"><input class="input grow" id="trCreator" placeholder="Paste a Roblox profile or community link, or a user name"><button class="btn" data-act="trAdd">${ic("plus")}Watch</button></div>
+      <div class="faint" style="font-size:12px">VYRON pings you; you buy it yourself in Roblox. It never buys anything for you.</div>
+    </div>
+  </div>
+  <div class="sp"></div>
+  ${fresh.length ? `<div class="panel pad stack"><div class="row"><div class="h3 grow">New since you turned it on <span class="count-pill">${fresh.length}</span></div><button class="btn sm ghost" data-act="trClear">Clear</button></div><div class="tr-grid">${fresh.map(item).join("")}</div></div><div class="sp"></div>` : ""}
+  <div class="panel pad stack"><div class="h3">Latest in the catalog</div>${rest.length ? `<div class="tr-grid">${rest.slice(0, 30).map(item).join("")}</div>` : empty("Nothing yet", T.on ? "The first check is on its way." : "Turn the tracker on.")}</div>`;
+};
+
+VIEWS.timers = () => {
+  const list = S.timers || [], run = list.filter((t) => !t.fired), done = list.filter((t) => t.fired);
+  const row = (t) => {
+    const pct = t.fired ? 100 : Math.max(0, Math.min(100, 100 - ((t.paused || t.ends - Date.now()) / t.length) * 100));
+    return `<div class="tm-row ${t.fired ? "done" : ""}"><div class="grow stack" style="gap:6px"><div class="row" style="gap:10px"><b class="grow ell">${esc(t.name)}</b>${t.fired ? `<span class="chip ok">Done ${time(t.ends)}</span>` : t.paused ? `<span class="chip">Paused · ${countdown(0, t.paused)}</span>` : `<span class="tm-left">${countdown(t.ends)}</span>`}</div><div class="tm-bar"><i style="width:${pct.toFixed(1)}%"${t.fired || t.paused ? "" : ` data-bar="${t.ends}" data-len="${t.length}"`}></i></div></div>
+      ${t.url ? `<button class="btn sm" data-act="trOpen" data-url="${esc(t.url)}">Open</button>` : ""}${t.fired ? "" : `<button class="btn sm ghost icon" data-act="tmPause" data-id="${t.id}" title="${t.paused ? "Go on" : "Pause"}">${ic(t.paused ? "run" : "stop")}</button>`}<button class="btn sm ghost icon" data-act="tmRestart" data-id="${t.id}" title="Start again">${ic("undo")}</button><button class="btn sm ghost icon" data-act="tmRemove" data-id="${t.id}" title="Remove">${ic("x")}</button></div>`;
+  };
+  return `<div class="grid" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)">
+    <div class="panel pad stack">
+      <div class="h3">New timer</div>
+      <input class="input" id="tmName" placeholder="Name, e.g. “Limited drop” or “Bake test”">
+      <div class="row" style="gap:8px"><input class="input" id="tmH" type="number" min="0" placeholder="Hours" style="width:90px"><input class="input" id="tmM" type="number" min="0" placeholder="Min" style="width:90px"><input class="input" id="tmS" type="number" min="0" placeholder="Sec" style="width:90px"><button class="btn primary grow" data-act="tmAdd">${ic("timers")}Start</button></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${[1, 5, 10, 15, 30, 60, 120].map((m) => `<button class="btn sm" data-act="tmAdd" data-min="${m}">${m < 60 ? m + " min" : m / 60 + " h"}</button>`).join("")}</div>
+      <div class="row" style="gap:8px"><span class="faint" style="font-size:12.5px">Or at</span><input class="input grow" id="tmAt" type="datetime-local"><button class="btn" data-act="tmAt">Set</button></div>
+      <div class="faint" style="font-size:12px">VYRON pings you when a timer ends, even when it's in the tray. In the Roblox Tracker, the clock button on an item sets one for 10 minutes before it goes off sale.</div>
+    </div>
+    <div class="panel pad stack"><div class="row"><div class="h3 grow">Running ${run.length ? `<span class="count-pill">${run.length}</span>` : ""}</div>${done.length ? `<button class="btn sm ghost" data-act="tmClear">Clear done</button>` : ""}</div>
+      ${run.length ? run.map(row).join("") : empty("No timers running", "Start one on the left.")}
+      ${done.length ? `<div class="sp"></div><div class="faint" style="font-size:12px">Done</div>${done.slice(-10).reverse().map(row).join("")}` : ""}</div>
+  </div>`;
+};
 
 VIEWS.dashboard = () => {
   const p = activeProject();
@@ -1212,6 +1298,27 @@ async function sendClaude(text) {
   return await call("claudeSend", text, ui.taskId);
 }
 const ACT = {
+  async trOn() { await call("trackerSet", { on: !S.tracker.on }); },
+  async trPing() { await call("trackerSet", { ping: !S.tracker.ping }); },
+  async trFree() { await call("trackerSet", { freeOnly: !S.tracker.freeOnly }); },
+  async trEvery(el) { await call("trackerSet", { every: Number(el.dataset.id) }); },
+  async trCheck() { const r = await call("trackerCheck"); toast(r.found ? `${r.found} new item${r.found === 1 ? "" : "s"}!` : r.error || "Nothing new right now"); },
+  async trAdd() { const el = $("#trCreator"); const v = el?.value.trim(); if (!v) return toast("Paste a Roblox profile or community link", "error"); await call("trackerAddCreator", v); el.value = ""; toast("Watching them now"); },
+  async trRemove(el) { await call("trackerRemoveCreator", el.dataset.id); },
+  async trClear() { await call("trackerClear"); },
+  trOpen(el) { if (desktop) B.host("openUrl", el.dataset.url); else window.open(el.dataset.url, "_blank", "noopener"); },
+  async trRemind(el) { const at = Number(el.dataset.at) - 10 * 60000; if (at <= Date.now()) return toast("It goes off sale in less than 10 minutes — get it now!", "error"); await call("timerAdd", { name: "Off sale soon: " + el.dataset.name, at, url: el.dataset.url }); toast("I'll ping you 10 minutes before it goes off sale"); },
+  async tmAdd(el) {
+    const name = $("#tmName")?.value.trim() || "Timer";
+    const mins = el.dataset.min ? Number(el.dataset.min) : (Number($("#tmH")?.value || 0) * 60 + Number($("#tmM")?.value || 0) + Number($("#tmS")?.value || 0) / 60);
+    await call("timerAdd", { name, minutes: mins });
+    if ($("#tmName")) $("#tmName").value = "";
+  },
+  async tmAt() { const v = $("#tmAt")?.value; if (!v) return toast("Pick a date and time", "error"); await call("timerAdd", { name: $("#tmName")?.value.trim() || "Timer", at: new Date(v).getTime() }); },
+  async tmRemove(el) { await call("timerRemove", el.dataset.id); },
+  async tmRestart(el) { await call("timerRestart", el.dataset.id); },
+  async tmPause(el) { await call("timerPause", el.dataset.id); },
+  async tmClear() { await call("timerClearDone"); },
   closeModal, closeModalScrim: (el, e) => { if (e.target === el) closeModal(); },
   copyCode: (el) => { navigator.clipboard.writeText(el.closest(".code").querySelector("pre").textContent); toast("Copied"); },
   openUrl: (el) => B.host("openUrl", el.dataset.id),
@@ -1522,7 +1629,7 @@ document.addEventListener("pointerdown", (e) => {
     if (type === "notify") { toast("Claude: " + payload.text, "note"); ding("message"); }
     if (type === "openPage" && VIEWS[payload]) go(payload);
     if (type === "alert" && payload.askId) ding("approval"); // the question itself (with Deny and Allow) is on screen
-    else if (type === "alert") { toast(payload.title + " — " + payload.body, payload.kind === "done" ? "" : payload.kind === "approval" ? "note" : "error"); ding(payload.kind === "login" ? "failed" : payload.kind); }
+    else if (type === "alert") { toast(payload.title + " — " + payload.body, ["done", "drop", "timer"].includes(payload.kind) ? "" : payload.kind === "approval" ? "note" : "error"); ding(payload.kind === "login" ? "failed" : payload.kind === "drop" || payload.kind === "timer" ? "done" : payload.kind); }
     if (type === "openTask") { ui.taskId = payload; go("claude"); }
   });
   try {

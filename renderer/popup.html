@@ -48,7 +48,7 @@
   // Data comes in the URL hash: { title, body, kind, bg, accent, light, ms }
   window.addEventListener("hashchange", () => location.reload()); // the next pop-up only changes the hash
   const d = JSON.parse(decodeURIComponent(location.hash.slice(1) || "%7B%7D"));
-  const KIND = { done: ["#74e3ae", "✓"], failed: ["#f58f8f", "!"], usage: ["#f3c56f", "◔"], login: ["#f3c56f", "?"], approval: ["#f3c56f", "?"], message: [d.accent || "#a9c1ff", "V"] };
+  const KIND = { done: ["#74e3ae", "✓"], failed: ["#f58f8f", "!"], usage: ["#f3c56f", "◔"], login: ["#f3c56f", "?"], approval: ["#f3c56f", "?"], drop: ["#ff6fb5", "★"], timer: ["#9fd0ff", "⏰"], message: [d.accent || "#a9c1ff", "V"] };
   const [col, sym] = KIND[d.kind] || KIND.message;
   const r = document.documentElement.style;
   if (d.bg) r.setProperty("--bg", d.bg);
