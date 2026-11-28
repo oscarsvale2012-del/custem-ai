@@ -256,7 +256,7 @@ function fakeSpawn(exe, args, opts) {
     assert(/one short line that the team has started/.test(db) && /as soon as a role gets free/.test(db) && !/final report/.test(db + pr("cofounder")) && !/one-line report/.test(R.workerBrief({ id: "x", plan: PLAN, roles: {} }, "coder")));
     // Pictures: the UI Maker and Builder know when (and when not) to make them
     for (const r of ["ui", "builder"]) assert(pr(r).includes(R.IMAGES), r + " can make pictures");
-    assert(!pr("coder").includes(R.IMAGES) && /costs money/.test(R.IMAGES) && /no logos, brands, real people or anything from other games/.test(R.IMAGES) && /uploading to Roblox is the user's job/.test(R.IMAGES));
+    assert(!pr("coder").includes(R.IMAGES) && /costs money/.test(R.IMAGES) && /no logos, brands, real people or anything from other games/.test(R.IMAGES) && /upload each with Roblox Studio's upload_image/.test(R.IMAGES) && /one ChatGPT sheet/.test(R.IMAGES));
     assert(/vyron_picture_request/.test(R.IMAGES) && /the default, free/.test(R.IMAGES) && /paste into ChatGPT/.test(R.IMAGES), "free by default: the team asks the user for pictures");
     // Rarities: 14+, one crate each, 15+ things in each
     assert(R.RARITIES.length >= 14 && R.CRATE_ITEMS >= 15 && new Set(R.RARITIES.map((x) => x[0])).size === R.RARITIES.length && new Set(R.RARITIES.map((x) => x[2])).size === R.RARITIES.length, "14+ different rarities");

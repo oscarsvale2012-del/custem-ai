@@ -60,6 +60,9 @@ const isRoblox = (u) => { try { const h = new URL(u).hostname; return new URL(u)
 const hasRobloxSession = async () => (await rbx().cookies.get({ domain: "roblox.com", name: ".ROBLOSECURITY" })).length > 0;
 
 const robloxHost = {
+  // picture sheets are cut in the backend; Electron reads and writes the pictures
+  decodeImage: (buf) => { const im = nativeImage.createFromBuffer(buf); if (im.isEmpty()) return null; const s = im.getSize(); return { width: s.width, height: s.height, data: im.toBitmap() }; },
+  encodePng: (p) => nativeImage.createFromBitmap(p.data, { width: p.width, height: p.height }).toPNG(),
   robloxFetch: (url) => {
     if (!isRoblox(url)) throw new Error("Only roblox.com can be called with the Roblox session");
     return rbx().fetch(url, { headers: { Accept: "application/json" } });
@@ -82,6 +85,56 @@ const robloxHost = {
   }),
   robloxLogout: async () => { await rbx().clearStorageData(); },
 };
+
+/* ---------- ChatGPT inside VYRON ----------
+   Its own window with its own saved login (separate from Roblox and the interface). The prompt arrives filled in,
+   the user presses Enter and Download, and the picture lands in the images folder under the right name. */
+const CHATGPT_PARTITION = "persist:chatgpt";
+const LOGIN_HOST = /(^|\.)(chatgpt\.com|openai\.com|google\.com|live\.com|microsoftonline\.com|microsoft\.com|apple\.com|icloud\.com)$/;
+let gptWin = null, gptFor = null;
+function gptSession() {
+  const ses = session.fromPartition(CHATGPT_PARTITION);
+  if (!ses.__vyron) {
+    ses.__vyron = true;
+    ses.setUserAgent(ses.getUserAgent().replace(/\s(Electron|VYRON|vyron)\/\S+/g, "")); // a normal Chrome to the sign-in pages
+    ses.on("will-download", (_e, item) => {
+      const id = gptFor, target = backend.picturePathFor(id, item.getFilename()), part = target + ".part";
+      item.setSavePath(part);
+      item.once("done", (_d, state) => {
+        if (state !== "completed") { fs.rm(part, { force: true }, () => {}); return; }
+        try { fs.renameSync(part, target); } catch (err) { backend.log(`Couldn't save the picture: ${err.message}`, "warn", "Pictures"); return; }
+        if (id && gptFor === id) gptFor = null;
+        if (id === "batch") {
+          try { backend.pictureSheet(fs.readFileSync(target)); fs.rmSync(target, { force: true }); } catch (err) { backend.log(`Couldn't cut the picture sheet (${err.message}) — it's saved as ${path.basename(target)}.`, "warn", "Pictures"); }
+          return;
+        }
+        backend.pictureGot(id, target);
+      });
+    });
+  }
+  return ses;
+}
+function openChatGPT(url, id) {
+  if (!/^https:\/\/chatgpt\.com\//.test(String(url))) return null;
+  gptFor = id || null;
+  if (!gptWin || gptWin.isDestroyed()) {
+    const webPreferences = { session: gptSession(), contextIsolation: true, nodeIntegration: false, sandbox: true };
+    gptWin = new BrowserWindow({ width: 1180, height: 880, minWidth: 600, minHeight: 500, title: "ChatGPT · VYRON", icon: ICON, autoHideMenuBar: true, backgroundColor: "#212121", show: false, webPreferences });
+    gptWin.webContents.on("page-title-updated", (e) => { e.preventDefault(); gptWin.setTitle("ChatGPT · VYRON"); });
+    // Sign-in pop-ups (Google, Microsoft, Apple) open with the same login; any other link goes to the normal browser.
+    gptWin.webContents.setWindowOpenHandler(({ url: u }) => {
+      let h = ""; try { const x = new URL(u); if (x.protocol === "https:") h = x.hostname; } catch { /* not a link */ }
+      if (h && LOGIN_HOST.test(h)) return { action: "allow", overrideBrowserWindowOptions: { parent: gptWin, width: 520, height: 720, autoHideMenuBar: true, webPreferences } };
+      if (h) shell.openExternal(u);
+      return { action: "deny" };
+    });
+    gptWin.once("ready-to-show", () => gptWin.show());
+    gptWin.on("closed", () => { gptWin = null; gptFor = null; });
+  }
+  gptWin.loadURL(url);
+  if (gptWin.isVisible()) { if (gptWin.isMinimized()) gptWin.restore(); gptWin.focus(); }
+  return true;
+}
 
 // Links the app may open in the normal browser.
 const SAFE_LINK = /^https:\/\/(chatgpt\.com|create\.roblox\.com|www\.roblox\.com|www\.ecb\.europa\.eu|claude\.ai|github\.com|www\.blender\.org|console\.firebase\.google\.com|console\.cloud\.google\.com)\//;
@@ -208,6 +261,7 @@ ipcMain.handle("host", async (_e, cmd, arg) => {
   if (cmd === "popupOpen") { hidePopup(); showWindow(); if (arg) win.webContents.send("event", "openTask", String(arg)); return null; }
   if (cmd === "testPopup") return showPopup({ kind: "done", title: "Claude finished", body: "This is how VYRON tells you when a task is done." });
   if (cmd === "openUrl" && SAFE_LINK.test(String(arg))) return shell.openExternal(arg);
+  if (cmd === "chatgpt") return openChatGPT(arg?.url || "https://chatgpt.com/", typeof arg?.id === "string" ? arg.id : null);
   if (cmd === "hotkeysPause") { hotkeysPaused = !!arg; applyHotkeys(); return null; } // while a shortcut box is recording keys
   return null;
 });

@@ -465,7 +465,58 @@ const reply = (input) => [
       assert(fs.readFileSync(path.join(be.imageDir(), "jet_icon.webp"), "utf8") === "W".repeat(500), "saved under the right name, keeping its kind");
       assert(be.publicState().images.needs.find((x) => x.id === jet.id).done && !be.publicState().images.waiting.length, "ticked off, done waiting");
       assert(!fs.existsSync(path.join(be.imageDir(), "old.png")) && fs.existsSync(path.join(DL, "old.png")), "older downloads are left alone, and nothing is deleted from Downloads");
+      // VYRON's own ChatGPT window: downloads go straight into images, under the list name or a safe unique name
+      await tool("vyron_picture_request", { filename: "thumb.png", prompt: "A game thumbnail" });
+      const th = be.publicState().images.needs.find((x) => x.filename === "thumb.png");
+      be.pictureOpen(th.id);
+      assert.equal(be.picturePathFor(th.id, "ChatGPT Image.webp"), path.join(be.imageDir(), "thumb.webp"));
+      assert.equal(be.picturePathFor(th.id, "weird.exe"), path.join(be.imageDir(), "thumb.png"), "only picture endings");
+      fs.writeFileSync(be.picturePathFor(th.id, "x.png"), "P".repeat(300)); be.pictureGot(th.id, path.join(be.imageDir(), "thumb.png"));
+      assert(be.publicState().images.needs.find((x) => x.id === th.id).done && !be.publicState().images.waiting.includes(th.id), "ticked off, done waiting");
+      const free = be.picturePathFor(null, "../ChatGPT Image 28. nov.png");
+      assert.equal(path.dirname(free), be.imageDir()); assert.equal(path.basename(free), "ChatGPT_Image_28._nov.png");
+      fs.writeFileSync(free, "x"); assert.equal(path.basename(be.picturePathFor(null, "ChatGPT Image 28. nov.png")), "ChatGPT_Image_28._nov_2.png", "never overwrites");
+      await dispatch(ctx, "pictureRemove", [th.id]);
       await dispatch(ctx, "pictureRemove", [jet.id]);
+
+      // Many at once: one ChatGPT sheet, cut apart in reading order and named; a zip works too
+      const { readZip, findPieces } = require("../src/sheet");
+      const enc = (p) => Buffer.concat([Buffer.from(JSON.stringify([p.width, p.height]) + "\n"), p.data]);
+      const dec = (b) => { const i = b.indexOf(10); if (i < 0 || b[0] !== 91) return null; const [width, height] = JSON.parse(b.subarray(0, i)); return { width, height, data: b.subarray(i + 1) }; };
+      be.host.decodeImage = dec; be.host.encodePng = enc;
+      const W = 600, H = 400, px = Buffer.alloc(W * H * 4, 255); // white sheet, 3 × 2 pictures
+      const box = (x0, y0, w, h, c) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const k = (y * W + x) * 4; px[k] = c[0]; px[k + 1] = c[1]; px[k + 2] = c[2]; px[k + 3] = 255; } };
+      const cols = [[200, 30, 30], [30, 160, 30], [30, 30, 200], [200, 200, 30], [160, 30, 160], [30, 160, 160]];
+      cols.forEach((c, i) => { const x = 40 + (i % 3) * 200, y = 40 + Math.floor(i / 3) * 200 + (i === 1 ? 12 : 0); box(x, y, 110, 110, [0, 0, 0]); box(x + 8, y + 8, 94, 94, c); box(x + 40, y + 40, 20, 20, [255, 255, 255]); });
+      box(160, 45, 8, 8, [255, 220, 0]); // a sparkle next to the first picture
+      const names = ["gem_icon", "cash_icon", "luck_icon", "speed_icon", "rebirth_icon", "index_icon"];
+      for (const f of names) await tool("vyron_picture_request", { filename: f, prompt: `A studded ${f.replace("_icon", "")} icon`, transparent: true });
+      await tool("vyron_picture_request", { filename: "wide_thumb", prompt: "A wide thumbnail", size: "1536x1024" });
+      const b = await dispatch(ctx, "pictureBatch", []);
+      assert.equal(b.count, 6, "square pictures only");
+      const q = decodeURIComponent(b.url.split("?q=")[1]);
+      assert(/ONE square picture/.test(q) && /3 columns and 2 rows/.test(q) && /1\. A studded gem icon\n2\. A studded cash icon/.test(q) && !/wide thumbnail/.test(q), "one sheet prompt, numbered in order");
+      assert(be.publicState().images.waiting.includes("batch"));
+      const pieces = findPieces({ width: W, height: H, data: px }, 6);
+      assert.equal(pieces.length, 6, "six pieces");
+      assert(pieces[0].x < 50 && pieces[0].x + pieces[0].width >= 168, "the sparkle belongs to the first picture");
+      const dropR = await dispatch(ctx, "pictureDrop", ["ChatGPT Image.png", enc({ width: W, height: H, data: px }).toString("base64")]);
+      assert.deepEqual(dropR.saved, names.map((n) => n + ".png"));
+      const cash = dec(fs.readFileSync(path.join(be.imageDir(), "cash_icon.png"))), mid = ((cash.height >> 1) * cash.width + (cash.width >> 1)) * 4;
+      assert(cash.data[mid - 100 + 1] === 160 && cash.data[mid - 100] === 30 && cash.data[mid + 3] === 255 && cash.data[3] === 0, "the green one, cut out, background made clear");
+      assert(cash.data[mid] === 255 && cash.data[mid + 1] === 255, "white inside the picture stays white");
+      assert(!be.publicState().images.waiting.includes("batch") && fs.readdirSync(path.join(be.imageDir(), "sheets")).length === 1, "done waiting; the sheet is kept");
+      assert(be.publicState().images.needs.filter((n) => names.includes(n.filename.replace(".png", ""))).every((n) => n.done));
+      // a zip: matching names go in under them, others keep a safe name of their own
+      const zipOf = (files) => { const parts = [], cd = []; let off = 0; for (const [name, data] of files) { const n = Buffer.from(name), raw = require("zlib").deflateRawSync(data), h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8); h.writeUInt32LE(raw.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(n.length, 26); const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(raw.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(off, 42); parts.push(h, n, raw); cd.push(c, n); off += 30 + n.length + raw.length; } const cdb = Buffer.concat(cd), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cdb.length, 12); e.writeUInt32LE(off, 16); return Buffer.concat([...parts, cdb, e]); };
+      const z = zipOf([["pics/wide_thumb.png", Buffer.from("THUMB")], ["extra art.webp", Buffer.from("EXTRA")], ["__MACOSX/._x.png", Buffer.from("junk")]]);
+      assert.equal(readZip(z).length, 3);
+      const zr = await dispatch(ctx, "pictureDrop", ["pictures.zip", z.toString("base64")]);
+      assert.deepEqual(zr.saved, ["wide_thumb.png", "extra_art.webp"]);
+      assert.equal(fs.readFileSync(path.join(be.imageDir(), "wide_thumb.png"), "utf8"), "THUMB");
+      assert(fs.existsSync(path.join(be.imageDir(), "extra_art.webp")) && !fs.existsSync(path.join(be.imageDir(), "_x.png")), "junk from Macs is left out");
+      await assert.rejects(dispatch(ctx, "pictureDrop", ["notes.txt", Buffer.from("hi").toString("base64")]), /Drop a picture/);
+      for (const n of be.publicState().images.needs) await dispatch(ctx, "pictureRemove", [n.id]);
       await dispatch(ctx, "pictureRemove", [needs[0].id]);
       assert.equal(be.publicState().images.needs.length, 0);
       await dispatch(ctx, "saveSettings", [{ imageMode: "auto" }]);

@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const { Store, uid } = require("./store");
+const sheet = require("./sheet");
 const { McpManager, PRESETS } = require("./mcp");
 const { lookupGame, parseStudios } = require("./roblox");
 const { ClaudeRunner } = require("./claude");
@@ -125,7 +126,8 @@ class Backend extends EventEmitter {
   }
 
   async shutdown() {
-    clearInterval(this._picTimer); clearInterval(this._studioTimer); clearInterval(this._blenderTimer); clearInterval(this._revTimer); clearInterval(this._rateTimer); clearInterval(this._syncT);
+    clearInterval(this._picTimer); clearInterval(this._studioTimer); clearInterval(this._blenderTimer);
+    this._picTimer = null; clearInterval(this._revTimer); clearInterval(this._rateTimer); clearInterval(this._syncT);
     if (this._dirty) await this.accountPush().catch(() => {});
     this.claude.shutdown();
     await this.mcp.closeAll();
@@ -1594,13 +1596,107 @@ Work in the open Blender file: build it step by step with clean, named objects a
     fresh.sort((a, b) => a.t - b.t);
     for (const c of fresh) {
       const w = this._picWait.shift(); if (!w) break;
+      if (w.id === "batch") {
+        this._picSeen.set(c.p, { key: c.key, size: c.size, used: true });
+        try { this.pictureSheet(fs.readFileSync(c.p)); } catch (e) { this.log(`Couldn't cut ${c.f}: ${e.message}`, "warn", "Pictures"); }
+        continue;
+      }
       const n = (this.d.pictureNeeds || []).find((x) => x.id === w.id); if (!n) continue;
       const dir = this.imageDir(), ext = path.extname(c.f).toLowerCase().replace(".jpeg", ".jpg"), name = n.filename.replace(/\.[a-z]+$/i, "") + ext;
       try { fs.copyFileSync(c.p, path.join(dir, name)); } catch (e) { this.log(`Couldn't take ${c.f}: ${e.message}`, "warn", "Pictures"); this._picWait.unshift(w); break; }
       this._picSeen.set(c.p, { key: c.key, size: c.size, used: true });
-      this.log(`Picture saved: ${c.f} → images/${name}`, "ok", "Pictures");
-      this.emit("alert", { kind: "done", title: "Picture saved", body: `${name} is in the images folder — the team can use it.`, at: now() });
+      this._picDone(name, c.f);
     }
+    this.changed();
+  }
+  _picDone(name, from) {
+    this.log(`Picture saved: ${from ? from + " → " : ""}images/${name}`, "ok", "Pictures");
+    this.emit("alert", { kind: "done", title: "Picture saved", body: `${name} is in the images folder — the team can use it.`, at: now() });
+  }
+  /**
+   * VYRON's own ChatGPT window saves its downloads straight into the images folder: under the list name when it was
+   * opened for a picture on the list, otherwise under ChatGPT's own name (made unique).
+   */
+  picturePathFor(id, file) {
+    let ext = path.extname(String(file || "")).toLowerCase().replace(".jpeg", ".jpg");
+    if (![".png", ".jpg", ".webp"].includes(ext)) ext = ".png";
+    const dir = this.imageDir(), n = id && (this.d.pictureNeeds || []).find((x) => x.id === id);
+    if (n) return path.join(dir, n.filename.replace(/\.[a-z]+$/i, "") + ext);
+    const base = (path.basename(String(file || ""), path.extname(String(file || ""))).replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^[._-]+/, "").slice(0, 60)) || "chatgpt_picture";
+    let p = path.join(dir, base + ext);
+    for (let i = 2; fs.existsSync(p); i++) p = path.join(dir, `${base}_${i}${ext}`);
+    return p;
+  }
+  /* --- many pictures in one go: one ChatGPT picture with all of them on it, cut apart by VYRON --- */
+  _sheetNeeds() { return this.pictureNeeds().filter((n) => !n.done && n.size === "1024x1024").slice(0, 12); }
+  pictureBatch() {
+    const list = this._sheetNeeds();
+    if (list.length < 2) throw new Error("Making them all at once needs at least 2 square pictures on the list.");
+    const cols = list.length <= 4 ? 2 : list.length <= 9 ? 3 : 4, rows = Math.ceil(list.length / cols);
+    const text = `Make ONE square picture: a sheet with ${list.length} separate game pictures in a grid of ${cols} columns and ${rows} rows, in exactly this order (left to right, top to bottom). Each picture sits in the middle of its own cell at about 70% of the cell, with wide empty space around it: nothing touches or overlaps another picture. No frames, grid lines, numbers, labels or shadows on the background. ${list.some((n) => n.transparent) ? "Fully transparent background (PNG); if that isn't possible, one flat plain white background." : "One flat plain white background."} All pictures in the same style, crisp and detailed.\n\n${list.map((n, i) => `${i + 1}. ${n.prompt.replace(/\s+/g, " ").slice(0, 700)}`).join("\n")}\n\nNo text, letters, logos or watermarks. Original designs.`;
+    this._picBatch = { ids: list.map((n) => n.id), since: now() };
+    this._picWait = (this._picWait || []).filter((w) => w.id !== "batch");
+    this._picWait.push({ id: "batch", since: now() });
+    this._picSeen = this._picSeen || new Map();
+    this._picScan(true);
+    if (!this._picTimer) this._picTimer = setInterval(() => this._picScan(), this._picEvery || 1500);
+    this.changed();
+    return { url: "https://chatgpt.com/?q=" + encodeURIComponent(text), count: list.length, prompt: text };
+  }
+  /** Cut a sheet into the pictures it was made for and save each under its name. */
+  pictureSheet(buf) {
+    if (!this.host.decodeImage || !this.host.encodePng) throw new Error("Cutting a picture sheet works in the VYRON desktop app.");
+    const ids = this._picBatch?.ids || this._sheetNeeds().map((n) => n.id);
+    const needs = ids.map((id) => (this.d.pictureNeeds || []).find((x) => x.id === id)).filter(Boolean);
+    if (!needs.length) throw new Error("No pictures on the list to cut this into.");
+    const img = this.host.decodeImage(buf);
+    if (!img || !img.width) throw new Error("VYRON can cut PNG and JPG pictures. Save it as PNG and try again.");
+    const pieces = sheet.findPieces(img, needs.length), dir = this.imageDir(), saved = [];
+    pieces.slice(0, needs.length).forEach((r, i) => {
+      const n = needs[i], name = n.filename.replace(/\.[a-z]+$/i, "") + ".png";
+      fs.writeFileSync(path.join(dir, name), this.host.encodePng(sheet.cropPiece(img, r, n.transparent)));
+      saved.push(name);
+    });
+    fs.mkdirSync(path.join(dir, "sheets"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "sheets", `sheet_${Date.now()}.png`), buf); // kept, in case a piece needs cutting by hand
+    this._picBatch = null;
+    this._picWait = (this._picWait || []).filter((w) => w.id !== "batch");
+    const short = saved.length < needs.length ? ` It found only ${saved.length} of ${needs.length}: the rest are still on the list.` : "";
+    this.log(`Picture sheet cut into ${saved.length}: ${saved.join(", ")}`, short ? "warn" : "ok", "Pictures");
+    this.emit("alert", { kind: "done", title: "Pictures saved", body: `${saved.length} pictures cut out and saved in the images folder — the team can use them.${short}`, at: now() });
+    this.changed();
+    return { saved, expected: needs.length };
+  }
+  /** A .zip of pictures: each goes in under the list name it matches, others keep their own (safe) name. */
+  pictureZip(buf) {
+    const files = sheet.readZip(buf).filter((f) => /\.(png|jpe?g|webp)$/i.test(f.name) && !/(^|\/)(__MACOSX|\.)/.test(f.name));
+    if (!files.length) throw new Error("There are no pictures in that zip.");
+    const open = this.pictureNeeds().filter((n) => !n.done), base = (s) => path.basename(s).replace(/\.[a-z]+$/i, "").toLowerCase();
+    if (files.length === 1 && open.length > 1 && !open.some((n) => base(n.filename) === base(files[0].name))) return this.pictureSheet(files[0].data);
+    const saved = [];
+    for (const f of files) {
+      const n = open.find((x) => base(x.filename) === base(f.name)), p = this.picturePathFor(n ? n.id : null, path.basename(f.name));
+      fs.writeFileSync(p, f.data); saved.push(path.basename(p));
+    }
+    this._picDone(saved.join(", "), "zip");
+    this.changed();
+    return { saved, expected: open.length };
+  }
+  /** A file dropped on VYRON: a zip, a sheet with several pictures, or the one picture that's needed. */
+  pictureDrop(name, b64) {
+    const buf = Buffer.from(String(b64 || ""), "base64");
+    if (!buf.length || buf.length > 60e6) throw new Error("That file is empty or too big.");
+    if (/\.zip$/i.test(name)) return this.pictureZip(buf);
+    if (!/\.(png|jpe?g|webp)$/i.test(name)) throw new Error("Drop a picture (PNG/JPG) or a .zip of pictures.");
+    if (this._picBatch || this._sheetNeeds().length > 1) return this.pictureSheet(buf);
+    const open = this.pictureNeeds().filter((n) => !n.done), p = this.picturePathFor(open.length === 1 ? open[0].id : null, name);
+    fs.writeFileSync(p, buf);
+    this.pictureGot(open.length === 1 ? open[0].id : null, p);
+    return { saved: [path.basename(p)], expected: open.length };
+  }
+  pictureGot(id, file) {
+    if (id) this._picWait = (this._picWait || []).filter((w) => w.id !== id);
+    this._picDone(path.basename(file));
     this.changed();
   }
   /** Tool for the team: add a picture the game needs to the list (no cost). */

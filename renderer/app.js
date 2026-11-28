@@ -646,11 +646,15 @@ function testModelPanel() {
 function pictureListPanel() {
   const P = S.images || {}, needs = P.needs || [], open = needs.filter((n) => !n.done).length;
   if (!needs.length && P.mode === "auto") return "";
+  const sq = needs.filter((n) => !n.done && n.size === "1024x1024").length, batching = (P.waiting || []).includes("batch");
+  const batch = batching ? `<div class="row" style="gap:10px"><span class="chip"><span class="spinner"></span>Waiting for the picture sheet — VYRON cuts it into ${Math.min(sq, 12)} pictures</span><button class="btn sm ghost" data-act="picStop" data-id="batch">Stop</button></div>`
+    : sq >= 2 ? `<div class="row" style="gap:10px"><button class="btn primary" data-act="picBatch">${ic("sparkle")}Make all ${Math.min(sq, 12)} at once in ChatGPT</button><span class="faint" style="font-size:12px">One picture with all of them on it — VYRON cuts them apart and names them.</span></div>` : "";
+  const drop = `<div data-drop="pics" style="border:1.5px dashed var(--line, #444);border-radius:10px;padding:12px;text-align:center;font-size:12.5px" class="faint">Drop a picture from ChatGPT or a <b>.zip</b> of pictures here — VYRON cuts out and names them.</div>`;
   const row = (n) => `<div class="pic-need ${n.done ? "done" : ""}"><div class="row" style="gap:10px"><span class="chip ${n.done ? "ok" : ""}"><span class="dot ${n.done ? "connected" : "unknown"}"></span>${n.done ? "Saved" : "Needed"}</span><b class="mono grow ell">${esc(n.filename)}</b>${n.role ? `<span class="faint" style="font-size:11.5px">${esc(n.role)}</span>` : ""}
       ${n.done ? "" : (S.images?.waiting || []).includes(n.id) ? `<span class="chip"><span class="spinner"></span>Waiting for your download…</span><button class="btn sm ghost" data-act="picStop" data-id="${n.id}" title="Stop waiting">Stop</button>` : `<button class="btn sm primary" data-act="picOpen" data-id="${n.id}">${ic("sparkle")}Open in ChatGPT</button><button class="btn sm ghost" data-act="picCopy" data-id="${n.id}">${ic("copy")}Copy</button>`}<button class="btn sm ghost icon" data-act="picRemove" data-id="${n.id}" title="Remove from the list">${ic("x")}</button></div>
     ${n.done ? "" : `<div class="faint pic-prompt">${esc(n.copy)}</div>`}</div>`;
-  return `<div class="panel pad stack"><div class="row" style="gap:12px"><span class="role-ic big r-ui">${ic("image")}</span><div class="grow"><div class="h3">Pictures to make ${open ? `<span class="count-pill">${open}</span>` : ""}</div><div class="faint" style="font-size:12.5px">Press <b>Open in ChatGPT</b> — ChatGPT gets the prompt and starts making the picture (be logged in there) → <b>Download</b> the picture. VYRON takes it from your Downloads folder, saves it with the right name and the team uses it.</div></div><button class="btn sm" data-act="picFolder">${ic("folder")}Open images folder</button></div>
-    ${needs.length ? needs.map(row).join("") : `<div class="faint" style="font-size:12.5px">Nothing yet — the team adds pictures here while it builds your game.</div>`}</div>`;
+  return `<div class="panel pad stack"><div class="row" style="gap:12px"><span class="role-ic big r-ui">${ic("image")}</span><div class="grow"><div class="h3">Pictures to make ${open ? `<span class="count-pill">${open}</span>` : ""}</div><div class="faint" style="font-size:12.5px">Press <b>Open in ChatGPT</b> — ChatGPT opens inside VYRON with the prompt filled in (log in the first time) → press <b>Enter</b> → <b>Download</b> the picture. VYRON saves it in the images folder with the right name and the team uses it.</div></div>${desktop ? `<button class="btn sm" data-act="picChat" title="Make any picture, e.g. a thumbnail — downloads go into the images folder">${ic("sparkle")}ChatGPT</button>` : ""}<button class="btn sm" data-act="picFolder">${ic("folder")}Open images folder</button></div>
+    ${batch}${needs.length ? needs.map(row).join("") : `<div class="faint" style="font-size:12.5px">Nothing yet — the team adds pictures here while it builds your game.</div>`}${drop}</div>`;
 }
 VIEWS.blender = () => {
   const A = S.settings.autoApprove || {}, allOn = REV_KINDS.every(([k]) => A[k]);
@@ -757,6 +761,19 @@ document.addEventListener("input", (e) => {
   const next = $("#modalRoot .quiz-next"); if (next) next.disabled = !gsReady(gsKeys(ui.gs.step));
 });
 document.addEventListener("click", (e) => { const t = e.target.closest?.("[data-custom-tile]"); if (t && e.target.tagName !== "INPUT") t.querySelector("input")?.focus(); });
+/* Pictures dropped on the picture list: cut out and named by VYRON. Files dropped anywhere else never open in the window. */
+document.addEventListener("dragover", (e) => { e.preventDefault(); const z = e.target.closest?.("[data-drop=pics]"); e.dataTransfer.dropEffect = z ? "copy" : "none"; });
+document.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  if (!e.target.closest?.("[data-drop=pics]")) return;
+  for (const f of [...(e.dataTransfer.files || [])]) {
+    if (f.size > 60e6) { toast(`${f.name} is too big`, "error"); continue; }
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    const r = await call("pictureDrop", f.name, btoa(bin)).catch(() => null);
+    if (r) toast(`Saved ${r.saved.length} picture${r.saved.length === 1 ? "" : "s"}: ${r.saved.join(", ")}`);
+  }
+});
 /** Quiz keys: 1–9 picks an answer of the first question on the screen, Enter = Next, Esc = close. */
 document.addEventListener("keydown", (e) => {
   if (!$("#modalRoot .quiz")) return;
@@ -1283,8 +1300,10 @@ const ACT = {
   async refreshRevenue() { await call("refreshRevenue", true); },
   revTf: (el) => { ui.revTf = el.dataset.id; render(); },
   async picCopy(el) { const n = (S.images?.needs || []).find((x) => x.id === el.dataset.id); if (!n) return; try { await navigator.clipboard.writeText(n.copy); toast("Prompt copied — paste it into ChatGPT, then save the picture as " + n.filename); } catch { toast("Couldn't copy — select the text and copy it yourself", "error"); } },
-  async picOpen(el) { const r = await call("pictureOpen", el.dataset.id); if (desktop) B.host("openUrl", r.url); else window.open(r.url, "_blank", "noopener"); toast("ChatGPT is making the picture — Download it when it's done, VYRON picks it up"); },
+  async picOpen(el) { const r = await call("pictureOpen", el.dataset.id); if (desktop) { await B.host("chatgpt", { url: r.url, id: el.dataset.id }); toast("Press Enter in ChatGPT, then Download the picture — it goes straight into the images folder"); } else { window.open(r.url, "_blank", "noopener"); toast("ChatGPT is making the picture — Download it when it's done, VYRON picks it up"); } },
+  async picChat() { await B.host("chatgpt", { url: "https://chatgpt.com/" }); toast("Pictures you download in this ChatGPT window go into the images folder"); },
   async picStop(el) { await call("pictureStopWaiting", el.dataset.id); },
+  async picBatch() { const r = await call("pictureBatch"); if (desktop) await B.host("chatgpt", { url: r.url, id: "batch" }); else window.open(r.url, "_blank", "noopener"); toast(`Press Enter in ChatGPT, then Download — VYRON cuts it into ${r.count} pictures`); },
   async picRemove(el) { await call("pictureRemove", el.dataset.id); },
   async picFolder() { try { await call("pictureOpenFolder"); } catch (e) { /* toasted */ } },
   async saveOpenAIKey() { const k = val("openaiKey"); if (!k.trim()) return; await call("setOpenAIKey", k); if ($("#openaiKey")) $("#openaiKey").value = ""; toast("OpenAI key saved — the team can make pictures"); },
