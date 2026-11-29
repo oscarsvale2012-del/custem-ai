@@ -1,7 +1,7 @@
 /* VYRON phone app: log in with your VYRON account, control Claude on your PC, make a game, watch your PC's stream.
    It talks to VYRON on your PC through your account's private live channel (see renderer/stream.js). */
 "use strict";
-const APP_VERSION = "1.0.2";
+const APP_VERSION = "1.0.3";
 const C = window.VYRON_CONFIG || {};
 const URL0 = String(C.supabaseUrl || "").replace(/\/+$/, "");
 const $ = (s) => document.querySelector(s);
@@ -26,11 +26,29 @@ const LS = {
 const MEM = {};
 
 /* ---------------- account (Supabase Auth over REST, same as the website) ---------------- */
+/* The login is saved twice: localStorage, and IndexedDB, which the iPhone writes to disk right away
+   (localStorage can be lost when the app is closed straight after logging in). */
+const IDB = {
+  db: null,
+  open() {
+    if (this.db) return this.db;
+    this.db = new Promise((ok, no) => { try { const r = indexedDB.open("vyron-app", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } });
+    return this.db;
+  },
+  async get(k) { try { const db = await this.open(); return await new Promise((ok) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => ok(q.result ?? null); q.onerror = () => ok(null); }); } catch { return null; } },
+  async set(k, v) { try { const db = await this.open(); await new Promise((ok) => { const t = db.transaction("kv", "readwrite"); v == null ? t.objectStore("kv").delete(k) : t.objectStore("kv").put(v, k); t.oncomplete = ok; t.onerror = ok; t.onabort = ok; }); } catch { /* not available */ } },
+};
 const store = {
   get() { try { return JSON.parse(LS.get("vyron.app.session") || MEM.session || "null"); } catch { return null; } },
-  set(s) { MEM.session = s ? JSON.stringify(s) : null; try { s ? localStorage.setItem("vyron.app.session", JSON.stringify(s)) : localStorage.removeItem("vyron.app.session"); } catch { /* blocked: kept until the app closes */ } },
+  set(s) {
+    MEM.session = s ? JSON.stringify(s) : null;
+    try { s ? localStorage.setItem("vyron.app.session", JSON.stringify(s)) : localStorage.removeItem("vyron.app.session"); } catch { /* blocked */ }
+    IDB.set("session", MEM.session);
+  },
 };
 let session = store.get();
+/** Why the login screen is showing (a small line on it, to find problems). */
+const why = { start: session ? "saved" : "none", idb: "?", out: LS.get("vyron.lastOut") || "" };
 function friendly(status, j) {
   const raw = String(j?.msg || j?.error_description || j?.message || j?.error || "").trim(), r = (raw + " " + (j?.error_code || "")).toLowerCase();
   if (status === 429 || /rate limit|too many/.test(r)) return "Too many tries or emails. Wait a few minutes and try again.";
@@ -60,7 +78,7 @@ async function token() {
   if (!session) throw new Error("Log in first.");
   if (Date.now() > session.exp - 60000) {
     refreshing = refreshing || api("POST", "/auth/v1/token?grant_type=refresh_token", { refresh_token: session.refresh }).then(keep).finally(() => { refreshing = null; });
-    try { await refreshing; } catch (e) { if ((e.status === 400 || e.status === 401) && /expired/.test(e.message)) signOut(true); throw e; }
+    try { await refreshing; } catch (e) { if ((e.status === 400 || e.status === 401) && /expired/.test(e.message)) signOut(true, e.status + " " + e.message); throw e; }
   }
   return session.access;
 }
@@ -217,7 +235,8 @@ function drawAuth() {
   else if (A.mode === "signup") form = `<input id="email" type="email" autocomplete="email" placeholder="Email"><input id="pw" type="password" autocomplete="new-password" placeholder="Password (8+ characters)">${msg}<button class="btn pri wide" data-a="signUp">Create account</button><button class="link" data-a="authMode" data-m="login">I already have an account</button>`;
   else form = `<input id="email" type="email" autocomplete="email" placeholder="Email"><input id="pw" type="password" autocomplete="current-password" placeholder="Password">${msg}<button class="btn pri wide" data-a="signIn">Log in</button><button class="link" data-a="authMode" data-m="code">Log in with an email code</button><button class="link" data-a="authMode" data-m="signup">Create an account</button>`;
   const blocked = !LS.ok ? `<div class="note bad" style="text-align:left"><b>Your iPhone blocks saved data</b>, so VYRON forgets your login when it closes. Fix: <b>Settings → Apps → Safari</b> → turn off <b>Block All Cookies</b>. Then open VYRON again.</div>` : "";
-  const html = `<div class="login"><img src="icon.png" alt="">${blocked}<h1>VYRON</h1><p class="faint">Log in with your VYRON account to control Claude on your PC.</p>${form}
+  const info = `<div class="faint" style="font-size:10.5px;margin-top:10px">v${APP_VERSION} · storage ${LS.ok ? "ok" : "blocked"} · saved login: ${why.start}/${why.idb}${why.out ? " · last logout: " + esc(why.out) : ""}</div>`;
+  const html = `<div class="login"><img src="icon.png" alt="">${blocked}<h1>VYRON</h1><p class="faint">Log in with your VYRON account to control Claude on your PC.</p>${form}${info}
     ${standalone ? "" : `<div class="install"><b>Put VYRON on your Home Screen</b><span>${inApp() ? "You're in another app's browser. Open this page in <b>Safari</b> first (the compass or “Open in Safari” button), then tap" : "In Safari, tap"} <b>Share</b> → <b>Add to Home Screen</b>. VYRON then opens like a normal app.</span></div>`}</div>`;
   if (html !== lastContent) { $("#content").innerHTML = html; lastContent = html; }
 }
@@ -231,7 +250,8 @@ async function signedIn(j) {
   ui.auth = { mode: "login", pending: null, msg: "", bad: false }; lastContent = "";
   connect(); draw();
 }
-function signOut(expired) {
+function signOut(expired, reason) {
+  LS.set("vyron.lastOut", (expired ? "expired: " + (reason || "") : "you signed out") + " · " + new Date().toLocaleString());
   const s = session; session = null; store.set(null); disconnect(); closeWatch(); ui.task = null; ui.taskData = null; lastContent = "";
   if (s && !expired) api("POST", "/auth/v1/logout", {}, s.access).catch(() => {});
   if (expired) ui.auth.msg = "Your sign-in has expired. Log in again.";
@@ -332,7 +352,15 @@ $("#composer").addEventListener("submit", async (e) => {
 /* ---------------- start ---------------- */
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 try { navigator.storage?.persist?.().catch(() => {}); } catch { /* not supported */ }
-if (session && !session.id) { session = null; store.set(null); }
-if (session) connect();
+(async () => {
+  // localStorage lost the login? Take it from IndexedDB.
+  const saved = await IDB.get("session");
+  why.idb = saved ? "saved" : "none";
+  if (!session && saved) { try { session = JSON.parse(saved); LS.set("vyron.app.session", saved); } catch { /* broken */ } }
+  else if (session && !saved) IDB.set("session", JSON.stringify(session)); // logged in before this version: save the second copy now
+  if (session && !session.id) { LS.set("vyron.lastOut", "saved login had no account id · " + new Date().toLocaleString()); session = null; store.set(null); }
+  if (session) connect();
+  lastContent = ""; draw();
+})();
 draw();
 checkUpdate(false);
