@@ -1,1 +1,1 @@
-{ "version": "1.0.1", "notes": "Opens in more browsers, and says to use Safari instead of showing a blank page." }
+{ "version": "1.0.2", "notes": "Stays logged in, and tells you when the iPhone blocks saved data." }

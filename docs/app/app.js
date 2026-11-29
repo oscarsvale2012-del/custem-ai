@@ -1,7 +1,7 @@
 /* VYRON phone app: log in with your VYRON account, control Claude on your PC, make a game, watch your PC's stream.
    It talks to VYRON on your PC through your account's private live channel (see renderer/stream.js). */
 "use strict";
-const APP_VERSION = "1.0.1";
+const APP_VERSION = "1.0.2";
 const C = window.VYRON_CONFIG || {};
 const URL0 = String(C.supabaseUrl || "").replace(/\/+$/, "");
 const $ = (s) => document.querySelector(s);
@@ -60,7 +60,7 @@ async function token() {
   if (!session) throw new Error("Log in first.");
   if (Date.now() > session.exp - 60000) {
     refreshing = refreshing || api("POST", "/auth/v1/token?grant_type=refresh_token", { refresh_token: session.refresh }).then(keep).finally(() => { refreshing = null; });
-    try { await refreshing; } catch (e) { if (e.status && e.status < 500) signOut(true); throw e; }
+    try { await refreshing; } catch (e) { if ((e.status === 400 || e.status === 401) && /expired/.test(e.message)) signOut(true); throw e; }
   }
   return session.access;
 }
@@ -216,7 +216,8 @@ function drawAuth() {
   else if (A.mode === "code") form = `<input id="email" type="email" autocomplete="email" placeholder="Email">${msg}<button class="btn pri wide" data-a="sendCode">Email me a code</button><button class="link" data-a="authMode" data-m="login">Log in with password</button>`;
   else if (A.mode === "signup") form = `<input id="email" type="email" autocomplete="email" placeholder="Email"><input id="pw" type="password" autocomplete="new-password" placeholder="Password (8+ characters)">${msg}<button class="btn pri wide" data-a="signUp">Create account</button><button class="link" data-a="authMode" data-m="login">I already have an account</button>`;
   else form = `<input id="email" type="email" autocomplete="email" placeholder="Email"><input id="pw" type="password" autocomplete="current-password" placeholder="Password">${msg}<button class="btn pri wide" data-a="signIn">Log in</button><button class="link" data-a="authMode" data-m="code">Log in with an email code</button><button class="link" data-a="authMode" data-m="signup">Create an account</button>`;
-  const html = `<div class="login"><img src="icon.png" alt=""><h1>VYRON</h1><p class="faint">Log in with your VYRON account to control Claude on your PC.</p>${form}
+  const blocked = !LS.ok ? `<div class="note bad" style="text-align:left"><b>Your iPhone blocks saved data</b>, so VYRON forgets your login when it closes. Fix: <b>Settings → Apps → Safari</b> → turn off <b>Block All Cookies</b>. Then open VYRON again.</div>` : "";
+  const html = `<div class="login"><img src="icon.png" alt="">${blocked}<h1>VYRON</h1><p class="faint">Log in with your VYRON account to control Claude on your PC.</p>${form}
     ${standalone ? "" : `<div class="install"><b>Put VYRON on your Home Screen</b><span>${inApp() ? "You're in another app's browser. Open this page in <b>Safari</b> first (the compass or “Open in Safari” button), then tap" : "In Safari, tap"} <b>Share</b> → <b>Add to Home Screen</b>. VYRON then opens like a normal app.</span></div>`}</div>`;
   if (html !== lastContent) { $("#content").innerHTML = html; lastContent = html; }
 }
@@ -330,6 +331,7 @@ $("#composer").addEventListener("submit", async (e) => {
 
 /* ---------------- start ---------------- */
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+try { navigator.storage?.persist?.().catch(() => {}); } catch { /* not supported */ }
 if (session && !session.id) { session = null; store.set(null); }
 if (session) connect();
 draw();
