@@ -1,0 +1,14 @@
+{
+  "name": "VYRON",
+  "short_name": "VYRON",
+  "description": "Control Claude on your PC, make games and watch your PC's stream.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090a0f",
+  "theme_color": "#090a0f",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

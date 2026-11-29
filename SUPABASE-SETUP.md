@@ -71,3 +71,19 @@ Send these two to Claude. They are **meant to be public** (the website and the a
 GitHub repo → **Settings → Pages** → Source: **Deploy from a branch** → Branch **main**, folder **/docs** → Save.
 After a minute it is live at `https://oscarsvale2012-del.github.io/custem-ai/`.
 Then in Supabase **Authentication → URL Configuration**, set **Site URL** to that address.
+
+## 8. Stream (live screen share between your devices)
+VYRON's **Stream** page sends the live video straight between your devices. Supabase only helps them find each other,
+through a private Realtime channel that only your own account can join. **SQL Editor → New query**, paste this, press **Run**:
+
+```sql
+-- VYRON Stream: each account may only use its own live channel "vyron-stream:<account id>".
+create policy "vyron stream: listen own" on realtime.messages for select to authenticated
+  using ( (select realtime.topic()) = 'vyron-stream:' || (select auth.uid())::text
+          and realtime.messages.extension in ('broadcast', 'presence') );
+create policy "vyron stream: send own" on realtime.messages for insert to authenticated
+  with check ( (select realtime.topic()) = 'vyron-stream:' || (select auth.uid())::text
+               and realtime.messages.extension in ('broadcast', 'presence') );
+```
+
+Nothing is recorded or stored: the stream only exists while it is live.

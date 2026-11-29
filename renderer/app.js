@@ -80,14 +80,15 @@ ICON.stop = '<rect x="6" y="6" width="12" height="12" rx="2"/>';
 ICON.check = '<path d="m5 12 5 5 9-10"/>';
 ICON.home = '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/>';
 ICON.tracker = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/><path d="M12 12 18.5 5.5"/>';
+ICON.stream = '<rect x="2.5" y="4" width="19" height="13" rx="2.5"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10.5" r="1.6"/><path d="M8.8 7.4a4.5 4.5 0 0 0 0 6.2M15.2 7.4a4.5 4.5 0 0 1 0 6.2"/>';
 ICON.timers = '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4.2l2.6 1.6M9.5 2.5h5M19 6l1.5-1.5"/>';
 ICON.gamemaker = '<rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7.5 10.5v4M5.5 12.5h4"/><circle cx="15.5" cy="11.5" r="1"/><circle cx="17.8" cy="13.8" r="1"/>';
 
-const PAGES = [["home", "Home"], ["dashboard", "Dashboard"], ["claude", "Claude"], ["ideas", "Game Ideas"], ["projects", "Projects & Studio"], ["blender", "Blender & Builds"], ["revenue", "Revenue"], ["tracker", "Roblox Tracker"], ["timers", "Timers"], ["settings", "Settings"]];
+const PAGES = [["home", "Home"], ["dashboard", "Dashboard"], ["claude", "Claude"], ["ideas", "Game Ideas"], ["projects", "Projects & Studio"], ["blender", "Blender & Builds"], ["revenue", "Revenue"], ["tracker", "Roblox Tracker"], ["timers", "Timers"], ["stream", "Stream"], ["settings", "Settings"]];
 /** The sidebar: Home, the Game Maker (everything for building games), the tools, Settings. */
-const NAV_GROUPS = [[null, ["home"]], ["VYRON Game Maker", ["dashboard", "claude", "ideas", "projects", "blender", "revenue"]], ["Tools", ["tracker", "timers"]], [null, ["settings"]]];
+const NAV_GROUPS = [[null, ["home"]], ["VYRON Game Maker", ["dashboard", "claude", "ideas", "projects", "blender", "revenue"]], ["Tools", ["tracker", "timers", "stream"]], [null, ["settings"]]];
 const SUB = {
-  home: "Everything in VYRON", tracker: "Get pinged the moment Roblox drops a new item", timers: "Countdowns that ping you when they end",
+  home: "Everything in VYRON", tracker: "Get pinged the moment Roblox drops a new item", timers: "Countdowns that ping you when they end", stream: "Share your screen live with your other devices",
   dashboard: "Your game studio at a glance", claude: "Talk to Claude — it controls VYRON and Roblox Studio for you", ideas: "Pick ideas and let Claude build them",
   projects: "Your Roblox games and the Studio connection", blender: "See what the team made and approve it before it goes in the game", revenue: "Robux, pending earnings and DevEx value in kroner", settings: "Claude access, appearance and account",
 };
@@ -228,10 +229,11 @@ function draw() {
   const doing = !!(S.pc?.doIt || S.pc?.doItTask), shown = $("#modalRoot .bl-doit");
   if (shown && doing !== shown.classList.contains("working")) blenderConnectModal();
   // (spinners are no longer rebuilt on every update, so they keep spinning smoothly by themselves)
+  streamAfterDraw();
 }
 
 function drawNav() {
-  const counts = { blender: (S.reviews || []).filter((r) => r.status === "pending").length, ideas: S.ideas.picked.length, claude: S.claude.running + S.claude.queued, tracker: S.tracker?.newCount || 0, timers: (S.timers || []).filter((t) => !t.fired && !t.paused).length };
+  const counts = { blender: (S.reviews || []).filter((r) => r.status === "pending").length, ideas: S.ideas.picked.length, claude: S.claude.running + S.claude.queued, tracker: S.tracker?.newCount || 0, timers: (S.timers || []).filter((t) => !t.fired && !t.paused).length, stream: LV ? LV.liveList().length : 0 };
   const label = (k) => PAGES.find((p) => p[0] === k)[1];
   morph($("#nav"), NAV_GROUPS.map(([head, keys]) => `${head ? `<div class="nav-sec">${esc(head)}</div>` : ""}${keys.map((k) => `<div class="nav ${ui.route === k ? "on" : ""}" data-go="${k}">${ic(k === "projects" ? "roblox" : k === "blender" ? "cube" : k)}${label(k)}${counts[k] ? `<span class="count">${counts[k]}</span>` : ""}</div>`).join("")}`).join(""));
   const p = activeProject();
@@ -1643,3 +1645,99 @@ document.addEventListener("pointerdown", (e) => {
 setInterval(() => S && !S.locked && render(), 30000);
 /* keep the "Claude is using your PC" bar honest */
 setInterval(() => { if (S?.pc?.activeAt && Date.now() - S.pc.activeAt < 12000) render(); }, 3000);
+
+/* ---------------- Stream: live screen share to your other devices (like Discord). Nothing is saved. ---------------- */
+let LV = null, RP = null;
+ui.st = { sources: null, pick: null, audio: false, loading: false, quality: lsGet("streamQuality") || "balanced" };
+function streamDeviceId() { let id = lsGet("streamDevice"); if (!id) { id = "d" + Math.random().toString(36).slice(2, 12); lsSet("streamDevice", id); } return id; }
+function streamAfterDraw() {
+  if (!LV && desktop && S && !S.locked && window.VStream) {
+    LV = new VStream.Live({
+      getAuth: () => B.host("streamAuth"), deviceId: streamDeviceId(), WebSocket, RTCPeerConnection,
+      onChange: render,
+      onEvent: (type, d) => {
+        if (type === "live") { toast(`${d.name} is live: ${d.title}. Open Stream to watch.`, "note"); ding("message"); }
+        if (type === "ended") toast("The stream ended.");
+      },
+    });
+    LV.start();
+    // The VYRON phone app: it can see your chats and games and run a few actions here (same account only).
+    RP = new VStream.RemotePC({ live: LV, state: () => S, call: (m, args) => B.call(m, ...args) });
+    let wait = null;
+    B.on((type) => { if (type === "state" && RP.phoneNear() && !wait) wait = setTimeout(() => { wait = null; RP.changed(); }, 1500); });
+  }
+  if (!LV) return;
+  const attach = (el, stream) => { if (el && stream && el.srcObject !== stream) { el.srcObject = stream; el.play?.().catch(() => {}); } };
+  attach($("#stPreview"), LV.sharing?.stream);
+  attach($("#stWatch"), LV.watching?.stream);
+  if (ui.route === "stream" && !ui.st.sources && !ui.st.loading && !LV.sharing) ACT.stRefresh();
+}
+const liveFor = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "just started" : m < 60 ? `live for ${m} min` : `live for ${Math.floor(m / 60)} h ${m % 60} min`; };
+VIEWS.stream = () => {
+  if (!desktop) return `<div class="panel pad">${empty("Stream works in the VYRON app", "Open the installed VYRON app to share your screen or watch your other devices.")}</div>`;
+  const L = LV, sh = L?.sharing, w = L?.watching, lives = L ? L.liveList() : [], st = ui.st;
+  const status = !L || L.status === "connecting" || L.status === "off" ? `<span class="chip"><span class="spinner"></span>Connecting…</span>`
+    : L.status === "on" ? `<span class="chip ok"><span class="dot connected"></span>Connected</span>`
+    : `<span class="chip bad">Not connected</span>`;
+  const setupMsg = L?.status === "error" ? `<div class="st-note">${L.error === "SETUP" ? "Stream needs one setup step in Supabase first: run the Stream SQL from <b>SUPABASE-SETUP.md</b> (step 8), then wait a minute." : esc(L.error)}${L.errorRaw ? `<div class=\"faint\" style=\"font-size:11px;margin-top:4px\">Supabase said: ${esc(L.errorRaw)}</div>` : ""}</div>` : "";
+  const watchPanel = w ? (() => {
+    const l = L.lives.get(w.id);
+    return `<div class="panel pad stack st-watchp">
+      <div class="row" style="gap:10px"><span class="st-live">LIVE</span><b class="ell">${esc(l?.name || "Your other device")}</b><span class="faint ell grow">${esc(l?.title || "")}</span>
+        <button class="btn sm" data-act="stFull">${ic("layout")}Full screen</button><button class="btn sm danger" data-act="stUnwatch">${ic("x")}Stop watching</button></div>
+      <div class="st-screen"><video id="stWatch" autoplay playsinline></video>${w.state === "live" && w.stream ? "" : `<div class="st-over">${w.state === "failed" ? `<b>Couldn't watch</b><span>${esc(w.error || "")}</span><button class="btn sm" data-act="stWatch" data-id="${esc(w.id)}">Try again</button>` : `<span class="spinner"></span><span>Connecting to ${esc(l?.name || "the stream")}…</span>`}</div>`}</div>
+    </div>`;
+  })() : "";
+  const share = sh ? `<div class="panel pad stack">
+      <div class="row"><div class="h3 grow">You're live</div><span class="st-live">LIVE</span></div>
+      <div class="st-screen sm"><video id="stPreview" autoplay muted playsinline></video></div>
+      <div class="row" style="gap:10px"><b class="grow ell">${esc(sh.title)}</b><span class="chip">${L.viewerCount()} watching</span><span class="faint" style="font-size:12px">${liveFor(sh.since)}</span></div>
+      <button class="btn danger wide" data-act="stStop">${ic("x")}Stop sharing</button>
+      <div class="faint" style="font-size:12px">Your other devices signed in as ${esc(S.auth?.user?.email || "you")} can watch. Nothing is recorded or saved.</div>
+    </div>`
+    : `<div class="panel pad stack">
+      <div class="row"><div class="h3 grow">Go live</div><button class="btn sm ghost" data-act="stRefresh">${st.loading ? `<span class="spinner"></span>` : ic("undo")}Refresh</button></div>
+      <div class="faint" style="font-size:12.5px">Pick a screen or window to share.</div>
+      ${st.sources ? (st.sources.length ? `<div class="st-grid">${st.sources.map((x) => `<div class="st-src ${st.pick === x.id ? "on" : ""}" data-act="stPick" data-id="${esc(x.id)}" data-key="${esc(x.id)}"><img src="${x.thumb}" alt=""><span class="ell">${esc(x.name)}</span></div>`).join("")}</div>` : empty("Nothing to share", "Open the window you want to share, then press Refresh.")) : `<div class="empty"><span class="spinner"></span></div>`}
+      <div class="row"><span class="grow">Share PC sound <span class="faint" style="font-size:12px">(game and video sound)</span></span><div class="toggle ${st.audio ? "on" : ""}" data-act="stAudio"></div></div>
+      <div class="row"><span class="grow">Quality <span class="faint" style="font-size:12px">${esc(VStream.QUALITY[st.quality]?.label || "")}</span></span><div class="seg">${Object.entries(VStream.QUALITY).map(([k, q]) => `<button class="${st.quality === k ? "on" : ""}" data-act="stQuality" data-q="${k}">${esc(q.name)}</button>`).join("")}</div></div>
+      <button class="btn primary wide" data-act="stGo" ${st.pick ? "" : "disabled"}>${ic("stream")}Go live</button>
+    </div>`;
+  const others = `<div class="panel pad stack">
+      <div class="row"><div class="h3 grow">Live on your account ${lives.length ? `<span class="count-pill">${lives.length}</span>` : ""}</div>${status}</div>
+      ${setupMsg}
+      ${lives.length ? lives.map((l) => `<div class="st-row" data-key="lv-${esc(l.id)}"><span class="st-live">LIVE</span><div class="grow" style="min-width:0"><b class="ell" style="display:block">${esc(l.name)}</b><span class="faint ell" style="display:block;font-size:12px">${esc(l.title)} · ${liveFor(l.since)}</span></div>${w?.id === l.id ? `<span class="chip ok">Watching</span>` : `<button class="btn sm primary" data-act="stWatch" data-id="${esc(l.id)}">Watch</button>`}</div>`).join("")
+        : empty("Nothing live right now", "Press Go live on another PC signed in to your VYRON account and it shows up here.")}
+      <div class="faint" style="font-size:12px">Only devices signed in to your VYRON account can see your streams. The video goes straight between your devices.</div>
+    </div>`;
+  return `${watchPanel}<div class="grid" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)">${share}${others}</div>`;
+};
+Object.assign(ACT, {
+  async stRefresh() {
+    ui.st.loading = true; render();
+    try { ui.st.sources = (await B.host("streamSources")) || []; if (ui.st.pick && !ui.st.sources.some((x) => x.id === ui.st.pick)) ui.st.pick = null; if (!ui.st.pick && ui.st.sources[0]) ui.st.pick = ui.st.sources[0].id; }
+    catch (e) { ui.st.sources = []; toast("Couldn't list your screens: " + e.message, "error"); }
+    ui.st.loading = false; render();
+  },
+  stPick: (el) => { ui.st.pick = el.dataset.id; render(); },
+  stAudio: () => { ui.st.audio = !ui.st.audio; render(); },
+  stQuality: (el) => { ui.st.quality = el.dataset.q; lsSet("streamQuality", el.dataset.q); render(); },
+  async stGo() {
+    const src = ui.st.sources?.find((x) => x.id === ui.st.pick);
+    if (!src || !LV) return toast("Pick a screen or window first");
+    await B.host("streamPick", { id: src.id, audio: ui.st.audio });
+    let stream;
+    const q = VStream.QUALITY[ui.st.quality] || VStream.QUALITY.balanced;
+    const size = { width: { max: q.width }, height: { max: q.height }, frameRate: { ideal: q.fps, max: q.fps } };
+    try { stream = await navigator.mediaDevices.getDisplayMedia({ video: size, audio: ui.st.audio }); }
+    catch (e) { return toast("Couldn't start sharing: " + e.message, "error"); }
+    const v = stream.getVideoTracks()[0];
+    if (v) { v.contentHint = q.hint; await v.applyConstraints(size).catch(() => {}); } // scaled down like Discord, so it stays smooth
+    LV.startShare(stream, src.name, ui.st.quality);
+    toast(LV.status === "on" ? "You're live! Your other devices can watch now." : "You're live. Waiting for the connection…");
+  },
+  stStop: () => { LV?.stopShare(); ui.st.sources = null; toast("Stopped sharing."); },
+  stWatch: (el) => LV?.watch(el.dataset.id),
+  stUnwatch: () => LV?.stopWatching(),
+  stFull: () => $("#stWatch")?.requestFullscreen?.().catch(() => {}),
+});

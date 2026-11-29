@@ -1,5 +1,6 @@
 // VYRON — Electron main process. Hosts the backend and the window.
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, session, Tray, Menu, Notification, nativeImage, screen, globalShortcut } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, shell, session, Tray, Menu, Notification, nativeImage, screen, globalShortcut, desktopCapturer } = require("electron");
+const os = require("os");
 const path = require("path");
 const fs = require("fs");
 const { Backend } = require("./src/core");
@@ -262,9 +263,36 @@ ipcMain.handle("host", async (_e, cmd, arg) => {
   if (cmd === "testPopup") return showPopup({ kind: "done", title: "Claude finished", body: "This is how VYRON tells you when a task is done." });
   if (cmd === "openUrl" && SAFE_LINK.test(String(arg))) return shell.openExternal(arg);
   if (cmd === "chatgpt") return openChatGPT(arg?.url || "https://chatgpt.com/", typeof arg?.id === "string" ? arg.id : null);
+  // Stream: list screens/windows, pick one for the next getDisplayMedia, and sign the live channel in.
+  if (cmd === "streamSources") return streamSources();
+  if (cmd === "streamPick" && _e.sender === win?.webContents && typeof arg?.id === "string") { streamPicked = { id: arg.id, audio: !!arg.audio, at: Date.now() }; return true; }
+  if (cmd === "streamAuth") {
+    if (_e.sender !== win?.webContents || !auth || auth.locked || !auth.cfg) return null;
+    return { url: auth.cfg.url, key: auth.cfg.key, token: await auth.token(), userId: auth.user.id, name: os.hostname() };
+  }
   if (cmd === "hotkeysPause") { hotkeysPaused = !!arg; applyHotkeys(); return null; } // while a shortcut box is recording keys
   return null;
 });
+
+/* ---------- Stream (live screen share, nothing is saved) ----------
+   The Stream page picks a screen or window here; the next getDisplayMedia from the VYRON window gets exactly that one. */
+let streamPicked = null;
+async function streamSources() {
+  const list = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
+  return list.filter((s) => s.name && !/^VYRON$/.test(s.name) && !s.thumbnail.isEmpty())
+    .map((s) => ({ id: s.id, name: s.id.startsWith("screen:") && list.filter((x) => x.id.startsWith("screen:")).length === 1 ? "Whole screen" : s.name, screen: s.id.startsWith("screen:"), thumb: s.thumbnail.toDataURL() }));
+}
+function setupStreamCapture() {
+  session.defaultSession.setDisplayMediaRequestHandler(async (req, callback) => {
+    const p = streamPicked; streamPicked = null;
+    if (!p || Date.now() - p.at > 60000 || !win || !req.frame || req.frame.processId !== win.webContents.mainFrame.processId || req.frame.routingId !== win.webContents.mainFrame.routingId) return callback({});
+    try {
+      const src = (await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 0, height: 0 } })).find((s) => s.id === p.id);
+      if (!src) return callback({});
+      callback(p.audio && process.platform === "win32" ? { video: src, audio: "loopback" } : { video: src });
+    } catch { callback({}); }
+  });
+}
 
 /* Keyboard shortcuts that open VYRON, Roblox Studio, Claude desktop and Blender from anywhere in Windows. */
 let hotkeysPaused = false;
@@ -368,6 +396,7 @@ app.whenReady().then(async () => {
     try { await backend.shutdown(); } finally { app.relaunch(); app.exit(0); }
   });
   createWindow();
+  setupStreamCapture();
   createTray();
   await auth.restore();
   if (!auth.locked) await startBackend();

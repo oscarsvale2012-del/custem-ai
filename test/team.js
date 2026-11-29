@@ -191,7 +191,7 @@ function fakeSpawn(exe, args, opts) {
     // Studs: the Builder (who makes every model) gets the whole style guide; other roles and other looks don't
     const brief = (role, texture) => R.workerBrief({ id: "x", plan: PLAN, prefs: { texture }, roles: { builder: { enabled: true }, coder: { enabled: true } } }, role);
     assert(brief("builder", "studs").includes(R.STUDS_GUIDE) && /never copy/.test(R.STUDS_GUIDE) && /tops AND sides/.test(R.STUDS_GUIDE), "the Builder learns the studs style, without copying");
-    for (const re of [/EASY shapes that still look good/, /LEFT and BOTTOM/, /big FLAT angled faces/, /stair-stepped/, /3D block letters modelled in Blender/, /own named mesh object/, /your own design/]) assert(re.test(R.STUDS_GUIDE), "studs lesson: " + re);
+    for (const re of [/EASY shapes that still look good/, /LEFT and BOTTOM/, /big FLAT angled faces/, /stair-stepped/, /Text on the ground: FLAT, painted on the ground — never raised or 3D letters/, /own named mesh object/, /your own design/]) assert(re.test(R.STUDS_GUIDE), "studs lesson: " + re);
     assert(/never add detail in Roblox Studio/.test(R.ROLES.builder.prompt) && /only place your imported models and add effects/.test(R.ROLES.builder.prompt) && !/placeholder/.test(R.ROLES.builder.prompt), "Studio is for effects only; details are made in Blender");
     assert(/no text on models/.test(R.ROLES.builder.prompt) && /free-standing signs/.test(R.ROLES.builder.prompt) && /hovering text is made by the UI Maker, over places players go/.test(R.ROLES.builder.prompt), "text only on signs, on the ground and hovering over places to go");
     assert(R.ROLES.builder.prompt.includes(R.NEVER_BUILD), "the Builder knows the wrong ways to build, in every look");
@@ -256,6 +256,10 @@ function fakeSpawn(exe, args, opts) {
     assert(/one short line that the team has started/.test(db) && /as soon as a role gets free/.test(db) && !/final report/.test(db + pr("cofounder")) && !/one-line report/.test(R.workerBrief({ id: "x", plan: PLAN, roles: {} }, "coder")));
     // Pictures: the UI Maker and Builder know when (and when not) to make them
     for (const r of ["ui", "builder"]) assert(pr(r).includes(R.IMAGES), r + " can make pictures");
+    for (const r of ["coder", "animator", "sound"]) assert(pr(r).includes(R.SKYDROP), r + " knows the sky-drop cutscene");
+    assert(/THE CHEST CUTSCENE/.test(R.SKYDROP) && /SHOWCASE: the world blurs/.test(R.SKYDROP) && /money it makes per second/.test(R.SKYDROP) && /black cinematic bars/.test(R.SKYDROP) && /A SMALL chest/.test(R.SKYDROP) && /slowly turns around/.test(R.SKYDROP) && /no trail, no effects/.test(R.SKYDROP) && /GROWS to its full size/.test(R.SKYDROP) && /THE OPENING IS MADE IN BLENDER/.test(R.SKYDROP) && /a NUMBER climbs/.test(R.SKYDROP) && /breaking-wood sounds/.test(R.SKYDROP) && /no music/.test(R.SKYDROP) && /removed afterwards/.test(R.SKYDROP));
+    assert(/CRATES ARE BOXES, EACH ONE ITS OWN/.test(pr("builder")) && /never the same box in another colour/.test(pr("builder")) && /the better the rarity, the more detail and cooler parts/.test(pr("builder")), "every crate is a box with more detail the rarer it is");
+    assert(/NOTHING FLIES AROUND MODELS/.test(pr("builder")) && /No effects floating or flying around models/.test(R.EFFECTS) && !/float or circle around it/.test(pr("builder")), "nothing floats or flies around models");
     assert(!pr("coder").includes(R.IMAGES) && /costs money/.test(R.IMAGES) && /no logos, brands, real people or anything from other games/.test(R.IMAGES) && /upload each with Roblox Studio's upload_image/.test(R.IMAGES) && /one ChatGPT sheet/.test(R.IMAGES));
     assert(/vyron_picture_request/.test(R.IMAGES) && /the default, free/.test(R.IMAGES) && /paste into ChatGPT/.test(R.IMAGES), "free by default: the team asks the user for pictures");
     // Rarities: 14+, one crate each, 15+ things in each
