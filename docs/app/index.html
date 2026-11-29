@@ -18,7 +18,7 @@
 <div id="app">
   <header id="top"></header>
   <div id="banner"></div>
-  <main id="content"></main>
+  <main id="content"><div class="empty" id="boot"><b>Opening VYRON…</b><span>If this stays, open this page in Safari.</span></div></main>
   <form id="composer" hidden>
     <textarea id="input" rows="1" placeholder="Message Claude…" enterkeyhint="send"></textarea>
     <button id="send" type="submit" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
@@ -30,6 +30,13 @@
   <div id="watchBar"></div>
 </div>
 <div id="toasts"></div>
+<script>
+// If something breaks, say so on screen instead of a blank page.
+window.addEventListener("error", function (e) {
+  var c = document.getElementById("content"); if (!c || (c.textContent && !document.getElementById("boot"))) return;
+  c.innerHTML = '<div class="empty"><b>VYRON couldn’t start here</b><span>Open this page in Safari, then tap Share → Add to Home Screen.</span><span style="font-size:11px;opacity:.6">' + String(e.message || "").replace(/</g, "&lt;") + '</span></div>';
+});
+</script>
 <script src="../config.js"></script>
 <script src="stream.js"></script>
 <script src="app.js"></script>

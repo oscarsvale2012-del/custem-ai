@@ -1,7 +1,7 @@
 /* VYRON phone app: log in with your VYRON account, control Claude on your PC, make a game, watch your PC's stream.
    It talks to VYRON on your PC through your account's private live channel (see renderer/stream.js). */
 "use strict";
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.0.1";
 const C = window.VYRON_CONFIG || {};
 const URL0 = String(C.supabaseUrl || "").replace(/\/+$/, "");
 const $ = (s) => document.querySelector(s);
@@ -17,10 +17,18 @@ const IC = {
 };
 const ic = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${IC[n] || ""}</svg>`;
 
+/* Some in-app browsers block saved data: then VYRON still opens and says to use Safari. */
+const LS = {
+  ok: (() => { try { localStorage.setItem("vyron.t", "1"); localStorage.removeItem("vyron.t"); return true; } catch { return false; } })(),
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* blocked */ } },
+};
+const MEM = {};
+
 /* ---------------- account (Supabase Auth over REST, same as the website) ---------------- */
 const store = {
-  get() { try { return JSON.parse(localStorage.getItem("vyron.app.session") || "null"); } catch { return null; } },
-  set(s) { try { s ? localStorage.setItem("vyron.app.session", JSON.stringify(s)) : localStorage.removeItem("vyron.app.session"); } catch { /* private mode */ } },
+  get() { try { return JSON.parse(LS.get("vyron.app.session") || MEM.session || "null"); } catch { return null; } },
+  set(s) { MEM.session = s ? JSON.stringify(s) : null; try { s ? localStorage.setItem("vyron.app.session", JSON.stringify(s)) : localStorage.removeItem("vyron.app.session"); } catch { /* blocked: kept until the app closes */ } },
 };
 let session = store.get();
 function friendly(status, j) {
@@ -68,9 +76,9 @@ function toast(msg, bad) {
 }
 
 /* ---------------- the link to your PC ---------------- */
-const ui = { tab: localStorage.getItem("vyron.tab") || "claude", task: null, taskData: null, taskLoading: false, revise: null, busy: false, auth: { mode: "login", pending: null, msg: "", bad: false }, update: null };
+const ui = { tab: LS.get("vyron.tab") || "claude", task: null, taskData: null, taskLoading: false, revise: null, busy: false, auth: { mode: "login", pending: null, msg: "", bad: false }, update: null };
 let LV = null, RC = null, pinger = null;
-function deviceId() { let id = localStorage.getItem("vyron.phoneId"); if (!id) { id = "p" + Math.random().toString(36).slice(2, 12); localStorage.setItem("vyron.phoneId", id); } return id; }
+function deviceId() { let id = LS.get("vyron.phoneId") || MEM.phoneId; if (!id) { id = "p" + Math.random().toString(36).slice(2, 12); MEM.phoneId = id; LS.set("vyron.phoneId", id); } return id; }
 function phoneName() { const u = navigator.userAgent; return /iPad/.test(u) ? "iPad" : /iPhone/.test(u) ? "iPhone" : /Android/.test(u) ? "Phone" : "VYRON app"; }
 function connect() {
   if (LV || !session) return;
@@ -209,10 +217,12 @@ function drawAuth() {
   else if (A.mode === "signup") form = `<input id="email" type="email" autocomplete="email" placeholder="Email"><input id="pw" type="password" autocomplete="new-password" placeholder="Password (8+ characters)">${msg}<button class="btn pri wide" data-a="signUp">Create account</button><button class="link" data-a="authMode" data-m="login">I already have an account</button>`;
   else form = `<input id="email" type="email" autocomplete="email" placeholder="Email"><input id="pw" type="password" autocomplete="current-password" placeholder="Password">${msg}<button class="btn pri wide" data-a="signIn">Log in</button><button class="link" data-a="authMode" data-m="code">Log in with an email code</button><button class="link" data-a="authMode" data-m="signup">Create an account</button>`;
   const html = `<div class="login"><img src="icon.png" alt=""><h1>VYRON</h1><p class="faint">Log in with your VYRON account to control Claude on your PC.</p>${form}
-    ${standalone ? "" : `<div class="install"><b>Put VYRON on your Home Screen</b><span>In Safari, tap <b>Share</b> → <b>Add to Home Screen</b>. VYRON then opens like a normal app.</span></div>`}</div>`;
+    ${standalone ? "" : `<div class="install"><b>Put VYRON on your Home Screen</b><span>${inApp() ? "You're in another app's browser. Open this page in <b>Safari</b> first (the compass or “Open in Safari” button), then tap" : "In Safari, tap"} <b>Share</b> → <b>Add to Home Screen</b>. VYRON then opens like a normal app.</span></div>`}</div>`;
   if (html !== lastContent) { $("#content").innerHTML = html; lastContent = html; }
 }
 const val = (id) => ($("#" + id)?.value || "").trim();
+/** Not Safari itself (an app's built-in browser, Chrome…): Add to Home Screen only works from Safari. */
+function inApp() { const u = navigator.userAgent; return !LS.ok || !/Safari\//.test(u) || /CriOS|FxiOS|EdgiOS|GSA\//.test(u); }
 const say = (msg, bad) => { ui.auth.msg = msg; ui.auth.bad = !!bad; lastContent = ""; drawAuth(); };
 async function signedIn(j) {
   keep(j);
@@ -258,7 +268,7 @@ async function doUpdate() {
 
 /* ---------------- taps ---------------- */
 const A = {
-  tab: (el) => { ui.tab = el.dataset.t; localStorage.setItem("vyron.tab", ui.tab); ui.revise = null; draw("jump"); if (ui.tab === "claude") syncTask(true); },
+  tab: (el) => { ui.tab = el.dataset.t; LS.set("vyron.tab", ui.tab); ui.revise = null; draw("jump"); if (ui.tab === "claude") syncTask(true); },
   open: (el) => { ui.task = el.dataset.id; ui.taskData = null; draw(); syncTask(true).then(() => draw("jump")); },
   openTask: (el) => { ui.tab = "claude"; A.open(el); },
   back: () => { ui.task = null; ui.taskData = null; draw(); },
