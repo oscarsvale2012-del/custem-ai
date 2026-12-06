@@ -177,6 +177,21 @@ const inputs = (d) => d.events.filter((e) => e[0] === "input").map((e) => e[1]);
     X.stop(); await settle();
   });
 
+  await test("quality can change while live (no need to go live again)", async () => {
+    const { QUALITY } = require("../renderer/stream");
+    const scr = fakeStream(); let asked = null;
+    scr.v.applyConstraints = async (c) => { asked = c; };
+    A.startShare(scr, "Whole screen", "ultra", { control: true }); await settle();
+    assert.equal(A.sharing.q, QUALITY.ultra);
+    assert.equal(await A.setQuality("balanced"), true);
+    assert.equal(A.sharing.q, QUALITY.balanced);
+    assert.deepEqual(asked, { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30, max: 30 } });
+    assert.equal(await A.setQuality("nope"), false);
+    const st = await A.stats();
+    assert.deepEqual(st, { send: null, recv: null }, "no numbers without a connected viewer");
+    A.stopShare(); await settle();
+  });
+
   await test("keys map to Windows key numbers", async () => {
     assert.equal(vkFor("KeyA"), 65); assert.equal(vkFor("Digit7"), 55); assert.equal(vkFor("F5"), 116); assert.equal(vkFor("Enter"), 13);
     assert.equal(vkFor("ControlLeft"), 162); assert.equal(vkFor("Numpad3"), 99); assert.equal(vkFor("Nope"), 0); assert.equal(vkFor("F99"), 0);

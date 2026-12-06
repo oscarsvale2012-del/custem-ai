@@ -1697,6 +1697,7 @@ VIEWS.stream = () => {
       <div class="row" style="gap:10px"><span class="st-live">LIVE</span><b class="ell">${esc(l?.name || "Your other device")}</b><span class="faint ell grow">${esc(l?.title || "")}</span>
         ${ctlButtons(L, w)}<button class="btn sm" data-act="stFull">${ic("layout")}Full screen</button><button class="btn sm danger" data-act="stUnwatch">${ic("x")}Stop watching</button></div>
       ${w.ctlError ? `<div class="faint" style="font-size:12px">${esc(w.ctlError)}</div>` : ""}
+      ${stInfo(st.stats?.recv, "You get")}
       <div class="st-screen ${w.ctl === "on" ? "ctl" : ""}" id="stWrap"><video id="stWatch" autoplay playsinline ${w.ctl === "on" ? `tabindex="0"` : ""}></video>${w.state === "live" && w.stream ? "" : `<div class="st-over">${w.state === "failed" ? `<b>Couldn't watch</b><span>${esc(w.error || "")}</span><button class="btn sm" data-act="stWatch" data-id="${esc(w.id)}">Try again</button>` : `<span class="spinner"></span><span>Connecting to ${esc(l?.name || "the stream")}…</span>`}</div>`}</div>
     </div>`;
   })() : "";
@@ -1704,6 +1705,8 @@ VIEWS.stream = () => {
       <div class="row"><div class="h3 grow">You're live</div><span class="st-live">LIVE</span></div>
       <div class="st-screen sm"><video id="stPreview" autoplay muted playsinline></video></div>
       <div class="row" style="gap:10px"><b class="grow ell">${esc(sh.title)}</b><span class="chip">${L.viewerCount()} watching</span><span class="faint" style="font-size:12px">${liveFor(sh.since)}</span></div>
+      ${stInfo(st.stats?.send, "Sending")}${stSlow(st.stats?.send)}
+      <div class="row"><span class="grow">Quality <span class="faint" style="font-size:12px">${esc(sh.q.label)}</span></span><div class="seg">${Object.entries(VStream.QUALITY).map(([k, q]) => `<button class="${sh.q === q ? "on" : ""}" data-act="stQualityLive" data-q="${k}">${esc(q.name)}</button>`).join("")}</div></div>
       <button class="btn danger wide" data-act="stStop">${ic("x")}Stop sharing</button>
       <div class="faint" style="font-size:12px">Your other devices signed in as ${esc(S.auth?.user?.email || "you")} can watch. Nothing is recorded or saved.${sh.controllable ? " They can ask to control this PC; you choose Allow or Deny every time." : ""}</div>
     </div>`
@@ -1724,7 +1727,29 @@ VIEWS.stream = () => {
     </div>`;
   return `${watchPanel}<div class="grid" style="grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)">${share}${others}</div>`;
 };
+/* Live numbers under the stream, so "it looks bad" has a reason you can see. */
+function stInfo(x, label) {
+  if (!x || !x.w) return "";
+  const mb = (x.kbps / 1000).toFixed(1);
+  return `<div class="st-info"><span>${label}</span><b>${x.w}×${x.h}</b><b>${x.fps} fps</b><b>${mb} Mbps</b>${x.codec ? `<span>${esc(x.codec)}</span>` : ""}</div>`;
+}
+function stSlow(x) {
+  if (!x || x.slowFor < 6000) return "";
+  const cpu = x.why === "cpu", lighter = x.target?.fps > 30 ? "balanced" : "smooth";
+  return `<div class="st-note">${cpu ? "This PC is too slow to make this quality, so the picture gets blurry." : "The Wi-Fi/internet is too slow for this quality, so the picture gets blurry."}
+    <button class="btn sm primary" data-act="stQualityLive" data-q="${lighter}" style="margin-left:8px">Switch to ${esc(VStream.QUALITY[lighter].name)}</button></div>`;
+}
+setInterval(async () => {
+  if (!LV || ui.route !== "stream" || (!LV.sharing && !LV.watching?.pc)) { if (ui.st.stats) { ui.st.stats = null; render(); } return; }
+  try { ui.st.stats = await LV.stats(); render(); } catch { /* next time */ }
+}, 2000);
 Object.assign(ACT, {
+  async stQualityLive(el) {
+    const k = el.dataset.q;
+    if (!(await LV?.setQuality(k))) return;
+    ui.st.quality = k; lsSet("streamQuality", k);
+    toast(`Quality: ${VStream.QUALITY[k].name}. It changes in a few seconds, no need to go live again.`);
+  },
   async stRefresh() {
     ui.st.loading = true; render();
     try { ui.st.sources = (await B.host("streamSources")) || []; if (ui.st.pick && !ui.st.sources.some((x) => x.id === ui.st.pick)) ui.st.pick = null; if (!ui.st.pick && ui.st.sources[0]) ui.st.pick = ui.st.sources[0].id; }

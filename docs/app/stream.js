@@ -11,7 +11,7 @@
     smooth: { name: "Smooth", label: "720p · 30 fps", width: 1280, height: 720, fps: 30, kbps: 2500, hint: "motion" },
     balanced: { name: "Balanced", label: "1080p · 30 fps", width: 1920, height: 1080, fps: 30, kbps: 4500, hint: "motion" },
     sharp: { name: "Sharp text", label: "1440p · 15 fps", width: 2560, height: 1440, fps: 15, kbps: 6000, hint: "detail" },
-    ultra: { name: "2K 60", label: "1440p · 60 fps (needs fast internet)", width: 2560, height: 1440, fps: 60, kbps: 16000, hint: "motion" },
+    ultra: { name: "2K 60", label: "1440p · 60 fps (needs a fast PC and internet)", width: 2560, height: 1440, fps: 60, kbps: 16000, hint: "motion", pref: "balanced" },
   };
   const LIVE_EVERY = 10000, LIVE_GONE = 30000, WATCH_WAIT = 15000, HEARTBEAT = 25000;
   /* Remote control: the viewer asks, the streaming PC must press Allow every time. */
@@ -257,6 +257,60 @@
       this.send("ended");
       this.changed();
     }
+    /** Bitrate/fps cap and what to give up first when the PC or network can't keep up. */
+    async tune(sender, q) {
+      try {
+        const p = sender.getParameters(); p.encodings = p.encodings?.length ? p.encodings : [{}];
+        p.encodings[0].maxBitrate = q.kbps * 1000; p.encodings[0].maxFramerate = q.fps;
+        p.encodings[0].priority = "high"; p.encodings[0].networkPriority = "high";
+        p.degradationPreference = q.pref || (q.hint === "motion" ? "maintain-framerate" : "maintain-resolution");
+        await sender.setParameters(p);
+      } catch { /* the browser picks */ }
+    }
+    /** Change quality while live: no need to stop and go live again. */
+    async setQuality(key) {
+      const s = this.sharing, q = QUALITY[key]; if (!s || !q) return false;
+      s.q = q; s.slowSince = 0;
+      const t = s.stream.getVideoTracks?.()[0];
+      if (t) {
+        try { t.contentHint = q.hint; } catch { /* */ }
+        try { await t.applyConstraints({ width: { max: q.width }, height: { max: q.height }, frameRate: { ideal: q.fps, max: q.fps } }); } catch { /* keeps the old size */ }
+      }
+      for (const v of s.viewers.values()) if (v.sender) await this.tune(v.sender, q);
+      this.changed(); return true;
+    }
+    /** Live numbers for the screen: what is sent (when live) and what arrives (when watching). */
+    async stats() {
+      const out = { send: null, recv: null }, now = this.now();
+      const read = async (pc, type, mem) => {
+        if (!pc?.getStats) return null;
+        let r = null, rep;
+        try { rep = await pc.getStats(); } catch { return null; }
+        rep.forEach((x) => { if (x.type === type && x.kind === "video") r = x; });
+        if (!r) return null;
+        const bytes = r.bytesSent ?? r.bytesReceived ?? 0;
+        const kbps = mem.at && now > mem.at ? Math.round(((bytes - mem.bytes) * 8) / (now - mem.at)) : 0;
+        mem.at = now; mem.bytes = bytes;
+        let codec = ""; try { codec = String(rep.get(r.codecId)?.mimeType || "").replace(/^video\//, ""); } catch { /* */ }
+        return { w: r.frameWidth || 0, h: r.frameHeight || 0, fps: Math.round(r.framesPerSecond || 0), kbps: Math.max(0, kbps), codec, why: r.qualityLimitationReason || "none" };
+      };
+      const s = this.sharing;
+      if (s) {
+        const v = [...s.viewers.values()].find((x) => x.state === "connected");
+        if (v) {
+          out.send = await read(v.pc, "outbound-rtp", v.mem = v.mem || {});
+          if (out.send) {
+            const slow = out.send.why === "cpu" || out.send.why === "bandwidth";
+            s.slowSince = slow ? s.slowSince || now : 0;
+            out.send.slowFor = slow ? now - s.slowSince : 0;
+            out.send.target = s.q;
+          }
+        }
+      }
+      const w = this.watching;
+      if (w?.pc) out.recv = await read(w.pc, "inbound-rtp", w.mem = w.mem || {});
+      return out;
+    }
     viewerCount() { return this.sharing ? [...this.sharing.viewers.values()].filter((v) => v.state === "connected").length : 0; }
     async addViewer(id) {
       const s = this.sharing;
@@ -267,13 +321,8 @@
       for (const t of s.stream.getTracks()) {
         const sender = v.pc.addTrack(t, s.stream);
         if (t.kind === "video" && sender?.setParameters) { // cap the bitrate and frame rate so it stays smooth
-          try {
-            const p = sender.getParameters(); p.encodings = p.encodings?.length ? p.encodings : [{}];
-            p.encodings[0].maxBitrate = s.q.kbps * 1000; p.encodings[0].maxFramerate = s.q.fps;
-            p.encodings[0].priority = "high"; p.encodings[0].networkPriority = "high";
-            p.degradationPreference = s.q.hint === "motion" ? "maintain-framerate" : "maintain-resolution";
-            await sender.setParameters(p);
-          } catch { /* the browser picks */ }
+          v.sender = sender;
+          await this.tune(sender, s.q);
           try {
             const order = codecOrder(this.o.RTCRtpReceiver || root.RTCRtpReceiver);
             const tr = order.length && v.pc.getTransceivers?.().find((x) => x.sender === sender);
