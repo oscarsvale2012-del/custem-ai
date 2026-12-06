@@ -713,5 +713,20 @@ body:has(.pc-asks) #toasts{right:auto;left:18px}
 .st-screen.ctl{border-color:rgba(239,68,68,.7);box-shadow:0 0 0 2px rgba(239,68,68,.35)}
 .st-screen.ctl video{cursor:default;outline:none;touch-action:none}
 .st-ctlbar{border-color:rgba(239,68,68,.6)}
+.st-exitfs{display:none}
+.st-screen:fullscreen .st-exitfs{display:inline-flex;align-items:center;gap:6px;position:absolute;top:18px;right:18px;z-index:5;padding:9px 16px;border:0;border-radius:999px;background:rgba(0,0,0,.72);color:#fff;font:600 14px/1 inherit;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .2s}
+body.fs-move .st-screen:fullscreen .st-exitfs{opacity:1;pointer-events:auto}
+.st-screen:fullscreen .st-exitfs:hover{background:rgba(220,38,38,.9)}
+.st-screen:fullscreen .st-exitfs svg{width:16px;height:16px}
 #stPrevWrap:fullscreen,#stWrap:fullscreen{max-height:none;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none}
 .st-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:12px;color:var(--text-2)}.st-info b{color:var(--text);font-weight:600}
+/* Motion Cam */
+.mc-screen{position:relative;width:100%;aspect-ratio:4/3;max-height:68vh;background:#000;border-radius:var(--r);overflow:hidden;border:1px solid var(--border)}
+.mc-screen video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.mc-screen canvas{width:100%;height:100%;object-fit:contain;display:block}
+.mc-screen:fullscreen{max-height:none;aspect-ratio:auto;border:0;border-radius:0}
+.mc-badge{position:absolute;top:10px;left:10px;display:inline-flex;align-items:center;gap:8px;padding:6px 11px;border-radius:999px;background:rgba(0,0,0,.65);color:#fff;font-size:12px}
+.mc-badge.bad{color:#fca5a5}
+.mc-legend{position:absolute;top:10px;right:10px;display:flex;align-items:center;gap:8px;padding:6px 11px;border-radius:999px;background:rgba(0,0,0,.65);color:#fff;font-size:12px}
+.mc-legend i{width:110px;height:8px;border-radius:4px;background:linear-gradient(90deg,hsl(0,90%,50%),hsl(60,90%,50%),hsl(120,90%,50%))}
+.mc-legend .faint{color:rgba(255,255,255,.65)}

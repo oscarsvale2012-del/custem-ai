@@ -83,13 +83,14 @@ ICON.home = '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d
 ICON.tracker = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/><path d="M12 12 18.5 5.5"/>';
 ICON.stream = '<rect x="2.5" y="4" width="19" height="13" rx="2.5"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10.5" r="1.6"/><path d="M8.8 7.4a4.5 4.5 0 0 0 0 6.2M15.2 7.4a4.5 4.5 0 0 1 0 6.2"/>';
 ICON.timers = '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4.2l2.6 1.6M9.5 2.5h5M19 6l1.5-1.5"/>';
+ICON.motioncam = '<rect x="2.5" y="6.5" width="13" height="11" rx="2.5"/><path d="m15.5 10.5 5-3v9l-5-3"/><path d="M5.5 9.5h2.5M5.5 9.5V12"/><path d="M12.5 14.5H10M12.5 14.5V12"/>';
 ICON.gamemaker = '<rect x="2.5" y="7" width="19" height="11" rx="5.5"/><path d="M7.5 10.5v4M5.5 12.5h4"/><circle cx="15.5" cy="11.5" r="1"/><circle cx="17.8" cy="13.8" r="1"/>';
 
-const PAGES = [["home", "Home"], ["dashboard", "Dashboard"], ["claude", "Claude"], ["ideas", "Game Ideas"], ["projects", "Projects & Studio"], ["blender", "Blender & Builds"], ["revenue", "Revenue"], ["tracker", "Roblox Tracker"], ["timers", "Timers"], ["stream", "Stream"], ["settings", "Settings"]];
+const PAGES = [["home", "Home"], ["dashboard", "Dashboard"], ["claude", "Claude"], ["ideas", "Game Ideas"], ["projects", "Projects & Studio"], ["blender", "Blender & Builds"], ["revenue", "Revenue"], ["tracker", "Roblox Tracker"], ["timers", "Timers"], ["stream", "Stream"], ["motioncam", "Motion Cam"], ["settings", "Settings"]];
 /** The sidebar: Home, the Game Maker (everything for building games), the tools, Settings. */
-const NAV_GROUPS = [[null, ["home"]], ["VYRON Game Maker", ["dashboard", "claude", "ideas", "projects", "blender", "revenue"]], ["Tools", ["tracker", "timers", "stream"]], [null, ["settings"]]];
+const NAV_GROUPS = [[null, ["home"]], ["VYRON Game Maker", ["dashboard", "claude", "ideas", "projects", "blender", "revenue"]], ["Tools", ["tracker", "timers", "stream", "motioncam"]], [null, ["settings"]]];
 const SUB = {
-  home: "Everything in VYRON", tracker: "Get pinged the moment Roblox drops a new item", timers: "Countdowns that ping you when they end", stream: "Share your screen live with your other devices",
+  home: "Everything in VYRON", tracker: "Get pinged the moment Roblox drops a new item", timers: "Countdowns that ping you when they end", stream: "Share your screen live with your other devices", motioncam: "Your webcam sees motion, people and about how far away they are",
   dashboard: "Your game studio at a glance", claude: "Talk to Claude — it controls VYRON and Roblox Studio for you", ideas: "Pick ideas and let Claude build them",
   projects: "Your Roblox games and the Studio connection", blender: "See what the team made and approve it before it goes in the game", revenue: "Robux, pending earnings and DevEx value in kroner", settings: "Claude access, appearance and account",
 };
@@ -236,6 +237,7 @@ function draw() {
   if (shown && doing !== shown.classList.contains("working")) blenderConnectModal();
   // (spinners are no longer rebuilt on every update, so they keep spinning smoothly by themselves)
   streamAfterDraw();
+  motionAfterDraw();
 }
 
 function drawNav() {
@@ -1703,12 +1705,12 @@ VIEWS.stream = () => {
         ${ctlButtons(L, w)}<button class="btn sm" data-act="stFull">${ic("layout")}Full screen</button><button class="btn sm danger" data-act="stUnwatch">${ic("x")}Stop watching</button></div>
       ${w.ctlError ? `<div class="faint" style="font-size:12px">${esc(w.ctlError)}</div>` : ""}
       ${stInfo(st.stats?.recv, "You get")}
-      <div class="st-screen ${w.ctl === "on" ? "ctl" : ""}" id="stWrap"><video id="stWatch" autoplay playsinline ${w.ctl === "on" ? `tabindex="0"` : ""}></video>${w.state === "live" && w.stream ? "" : `<div class="st-over">${w.state === "failed" ? `<b>Couldn't watch</b><span>${esc(w.error || "")}</span><button class="btn sm" data-act="stWatch" data-id="${esc(w.id)}">Try again</button>` : `<span class="spinner"></span><span>Connecting to ${esc(l?.name || "the stream")}…</span>`}</div>`}</div>
+      <div class="st-screen ${w.ctl === "on" ? "ctl" : ""}" id="stWrap"><video id="stWatch" autoplay playsinline ${w.ctl === "on" ? `tabindex="0"` : ""}></video><button class="st-exitfs" data-act="stExitFull">${ic("x")}Exit full screen</button>${w.state === "live" && w.stream ? "" : `<div class="st-over">${w.state === "failed" ? `<b>Couldn't watch</b><span>${esc(w.error || "")}</span><button class="btn sm" data-act="stWatch" data-id="${esc(w.id)}">Try again</button>` : `<span class="spinner"></span><span>Connecting to ${esc(l?.name || "the stream")}…</span>`}</div>`}</div>
     </div>`;
   })() : "";
   const share = sh ? `<div class="panel pad stack">
       <div class="row"><div class="h3 grow">You're live</div><button class="btn sm" data-act="stPrevFull">${ic("layout")}Full screen</button><span class="st-live">LIVE</span></div>
-      <div class="st-screen sm" id="stPrevWrap"><video id="stPreview" autoplay muted playsinline></video></div>
+      <div class="st-screen sm" id="stPrevWrap"><video id="stPreview" autoplay muted playsinline></video><button class="st-exitfs" data-act="stExitFull">${ic("x")}Exit full screen</button></div>
       <div class="row" style="gap:10px"><b class="grow ell">${esc(sh.title)}</b><span class="chip">${L.viewerCount()} watching</span><span class="faint" style="font-size:12px">${liveFor(sh.since)}</span></div>
       ${stInfo(st.stats?.send, "Sending")}${stSlow(st.stats?.send)}
       <div class="row"><span class="grow">Quality <span class="faint" style="font-size:12px">${esc(sh.q.label)}</span></span><div class="seg">${Object.entries(VStream.QUALITY).map(([k, q]) => `<button class="${sh.q === q ? "on" : ""}" data-act="stQualityLive" data-q="${k}">${esc(q.name)}</button>`).join("")}</div></div>
@@ -1784,6 +1786,7 @@ Object.assign(ACT, {
   stFull: () => $("#stWrap")?.requestFullscreen?.().catch(() => {}),
   // your own stream, full screen (VYRON hides itself from the stream meanwhile, so viewers don't get a mirror)
   stPrevFull: () => $("#stPrevWrap")?.requestFullscreen?.().then(() => streamAfterDraw()).catch(() => {}),
+  stExitFull: () => document.exitFullscreen?.().catch(() => {}),
   // remote control
   stCtlAsk: () => { if (LV?.askControl()) toast("Asked. The other PC has to press Allow."); },
   stCtlStop: () => { LV?.input({ k: "release" }); LV?.releaseControl(); },
@@ -1881,6 +1884,110 @@ function ctlButtons(L, w) {
     try { navigator.keyboard?.unlock?.(); } catch { /* */ }
     if (on()) LV.input({ k: "release" });
   });
+  // Full screen: moving the mouse shows an "Exit full screen" button for a few seconds (not in Lock in: there the mouse is for the other PC)
+  let fsHide = 0;
+  document.addEventListener("mousemove", () => {
+    const id = document.fullscreenElement?.id;
+    if ((id !== "stPrevWrap" && id !== "stWrap") || ui.st.lockedIn) return;
+    document.body.classList.add("fs-move");
+    clearTimeout(fsHide); fsHide = setTimeout(() => document.body.classList.remove("fs-move"), 2500);
+  }, true);
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) { clearTimeout(fsHide); document.body.classList.remove("fs-move"); } });
   // control ended while locked in: come back out (plain Full screen stays)
   setInterval(() => { if (ui.st.lockedIn && document.fullscreenElement?.id === "stWrap" && !on()) { ui.st.lockedIn = false; document.exitFullscreen().catch(() => {}); } }, 500);
 })();
+
+/* ---------------- Motion Cam: the webcam sees motion, people and about how far away they are.
+   Runs only on this PC (renderer/motioncam.js + the pose files in renderer/vendor/mediapipe). Nothing is recorded or saved.
+   The camera is on only while this page is open. ---------------- */
+let MC = null;
+ui.mc = (() => {
+  const d = { boxes: true, skeleton: true, meters: false, sound: false, volume: 0.3, beepFrom: 1.5, mirror: true, scale: 1, hfov: 68, cam: "" };
+  try { return { ...d, ...JSON.parse(lsGet("motionCam") || "{}"), cams: [], info: null }; } catch { return { ...d, cams: [], info: null }; }
+})();
+function mcSave() { const { cams, info, ...keep } = ui.mc; lsSet("motionCam", JSON.stringify(keep)); }
+function motionAfterDraw() {
+  const want = ui.route === "motioncam" && !!S && !S.locked;
+  if (!want) { if (MC && MC.status !== "off") MC.stop(); return; }
+  if (!window.VMotion?.Cam) return;
+  if (!MC) MC = new VMotion.Cam({
+    el: () => ({ video: $("#mcVideo"), canvas: $("#mcCanvas") }),
+    opts: () => ui.mc,
+    onChange: () => render(),
+    onInfo: (i) => { ui.mc.info = i; const el = $("#mcInfo"); if (el) { const h = mcInfoHtml(); if (el.innerHTML !== h) el.innerHTML = h; } },
+  });
+  if (MC.status === "off") MC.start(ui.mc.cam).then(mcCams);
+}
+// leaving the page (or locking VYRON) turns the camera off even if nothing redraws
+setInterval(() => { if (MC && MC.status !== "off" && (ui.route !== "motioncam" || !S || S.locked)) MC.stop(); }, 500);
+async function mcCams() {
+  try {
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    ui.mc.cams = all.map((d, i) => ({ id: d.deviceId, name: d.label || `Camera ${i + 1}` }));
+    render();
+  } catch { /* the list is only for picking */ }
+}
+navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (ui.route === "motioncam") mcCams(); });
+function mcInfoHtml() {
+  const i = ui.mc.info; if (!i || MC?.status !== "on") return "";
+  return `<span>Camera</span><b>${i.w}×${i.h}</b><b>${i.fps} fps</b><span>People</span><b>${i.people}</b><span>Moving</span><b>${i.moving}</b>${i.closest != null ? `<span>Closest</span><b style="color:${VMotion.distanceColor(i.closest)}">${VMotion.meters(i.closest)}</b>` : ""}`;
+}
+VIEWS.motioncam = () => {
+  const m = ui.mc, st = MC?.status || "starting", sz = MC?.size;
+  const tog = (k, name, sub) => `<div class="row"><span class="grow">${name}${sub ? ` <span class="faint" style="font-size:12px">${sub}</span>` : ""}</span><div class="toggle ${m[k] ? "on" : ""}" data-act="mcToggle" data-k="${k}"></div></div>`;
+  const over = st === "error" ? `<div class="st-over"><b>Camera is off</b><span>${esc(MC.error)}</span><button class="btn sm primary" data-act="mcRetry">Try again</button></div>`
+    : st !== "on" ? `<div class="st-over"><span class="spinner"></span><span>Turning on the camera…</span></div>`
+    : MC.poseState === "loading" ? `<div class="mc-badge"><span class="spinner"></span>Loading the skeleton AI…</div>`
+    : MC.poseState === "error" ? `<div class="mc-badge bad">Skeleton AI didn't load: ${esc(MC.poseError || "")}</div>` : "";
+  const legend = m.meters ? `<div class="mc-legend"><span>Close</span><i></i><span>Far</span><span class="faint">0.5 m → 4 m</span></div>` : "";
+  const cams = m.cams.length > 1 ? `<select class="input" id="mcCamSel" style="width:auto;max-width:240px">${m.cams.map((c) => `<option value="${esc(c.id)}" ${c.id === (MC?.deviceId || m.cam) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : "";
+  return `<div class="grid" style="grid-template-columns:minmax(0,1fr) 310px;align-items:start">
+    <div class="panel pad stack">
+      <div class="row" style="gap:10px"><div class="h3 grow">Live camera</div>${cams}${st === "on" ? `<span class="chip ok"><span class="dot connected"></span>Camera on</span>` : ""}<button class="btn sm" data-act="mcFull">${ic("layout")}Full screen</button></div>
+      <div class="mc-screen" id="mcWrap"><video id="mcVideo" autoplay muted playsinline></video><canvas id="mcCanvas" ${sz ? `width="${sz.w}" height="${sz.h}"` : ""}></canvas>${over}${legend}</div>
+      <div class="st-info" id="mcInfo">${mcInfoHtml()}</div>
+    </div>
+    <div class="stack">
+      <div class="panel pad stack">
+        <div class="h3">What to show</div>
+        ${tog("boxes", "Motion boxes", "fade 5 s after it stops")}
+        ${tog("skeleton", "Skeleton lines", "on people")}
+        ${tog("meters", "Meter cam", "red close, green far")}
+        ${tog("mirror", "Mirror", "like a selfie")}
+      </div>
+      <div class="panel pad stack">
+        <div class="row"><div class="h3 grow">Proximity beep</div><div class="toggle ${m.sound ? "on" : ""}" data-act="mcToggle" data-k="sound" title="Beep on/off"></div></div>
+        <div class="faint" style="font-size:12px">Beeps higher and faster the closer someone gets.</div>
+        <div class="row"><span class="grow faint">Volume</span><input type="range" min="0" max="1" step="0.05" value="${m.volume}" id="mcVol" style="width:150px"></div>
+        <div class="row"><span class="grow faint">Beep from</span><div class="seg">${[1, 1.5, 2, 3].map((d) => `<button class="${m.beepFrom === d ? "on" : ""}" data-act="mcBeepFrom" data-d="${d}">${d} m</button>`).join("")}</div></div>
+      </div>
+      <div class="panel pad stack">
+        <div class="h3">Meters wrong?</div>
+        <div class="faint" style="font-size:12px;line-height:1.55">One webcam can only guess distance (from how big a person looks), so numbers are "about". Stand 2 m from the camera with your whole upper body in view, then press:</div>
+        <div class="row" style="gap:8px"><button class="btn sm primary grow" data-act="mcCal">I'm 2 m away</button>${m.scale !== 1 ? `<button class="btn sm ghost" data-act="mcCalReset">Reset</button>` : ""}</div>
+      </div>
+      <div class="faint" style="font-size:12px;padding:0 4px">Runs only on this PC. Nothing is recorded, saved or uploaded. The camera turns off when you leave this page.</div>
+    </div>
+  </div>`;
+};
+Object.assign(ACT, {
+  mcToggle(el) { const k = el.dataset.k; ui.mc[k] = !ui.mc[k]; mcSave(); render(); if (k === "sound" && ui.mc.sound) MC?.beep(1800, ui.mc.volume); },
+  mcBeepFrom(el) { ui.mc.beepFrom = Number(el.dataset.d); mcSave(); render(); },
+  mcRetry() { MC?.start(ui.mc.cam).then(mcCams); },
+  mcFull: () => $("#mcWrap")?.requestFullscreen?.().catch(() => {}),
+  mcCal() {
+    const raw = MC?.rawNearest;
+    if (raw == null) return toast("Stand in front of the camera first, so it can see your shoulders.", "error");
+    ui.mc.scale = 2 / raw; mcSave(); render(); toast("Got it: meters are tuned to your camera now.");
+  },
+  mcCalReset() { ui.mc.scale = 1; mcSave(); render(); },
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "mcVol") return;
+  ui.mc.volume = Number(e.target.value); mcSave();
+  clearTimeout(ACT.mcVolT); ACT.mcVolT = setTimeout(() => MC?.beep(1800, ui.mc.volume), 120); // hear how loud it is
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "mcCamSel") return;
+  ui.mc.cam = e.target.value; mcSave(); MC?.start(ui.mc.cam);
+});
