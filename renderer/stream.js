@@ -333,6 +333,8 @@
       // Remote control input comes back on this channel (used only after the PC presses Allow).
       if (s.controllable && v.pc.createDataChannel) {
         try { v.dc = v.pc.createDataChannel("input", { ordered: true }); v.dc.onmessage = (e) => this.gotInput(id, e.data); } catch { /* no control */ }
+        // Mouse moves get their own fast lane: never resent, never waits behind a lost packet (the next move replaces it).
+        try { v.mv = v.pc.createDataChannel("move", { ordered: false, maxRetransmits: 0 }); v.mv.onmessage = (e) => this.gotInput(id, e.data); } catch { /* moves use "input" */ }
       }
       const offer = await v.pc.createOffer();
       offer.sdp = boostSdp(offer.sdp, s.q.kbps);
@@ -368,8 +370,15 @@
         if (st === "failed") { w.state = "failed"; w.error = "Couldn't connect. The two networks may block direct connections (school/work Wi-Fi). Try both on the same Wi-Fi."; }
         this.changed();
       });
-      w.pc.ondatachannel = (e) => { if (this.watching === w && e.channel?.label === "input") { w.dc = e.channel; this.changed(); } };
-      w.pc.ontrack = (e) => { w.stream = e.streams?.[0] || w.stream; if (w.state !== "live") { w.state = "live"; w.error = null; } this.changed(); };
+      w.pc.ondatachannel = (e) => {
+        if (this.watching !== w) return;
+        if (e.channel?.label === "input") { w.dc = e.channel; this.changed(); }
+        if (e.channel?.label === "move") w.mv = e.channel;
+      };
+      w.pc.ontrack = (e) => {
+        // Show each picture as soon as it arrives (no extra waiting buffer): less delay when you control the PC.
+        try { if (e.receiver) { if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0; e.receiver.playoutDelayHint = 0; } } catch { /* older browser */ }
+        w.stream = e.streams?.[0] || w.stream; if (w.state !== "live") { w.state = "live"; w.error = null; } this.changed(); };
       await w.pc.setRemoteDescription(sdp); w.ready = true;
       for (const c of w.queue.splice(0)) await w.pc.addIceCandidate(c).catch(() => {});
       const ans = await w.pc.createAnswer();
@@ -468,7 +477,10 @@
       const w = this.watching;
       if (!w || w.ctl !== "on" || !w.dc || w.dc.readyState !== "open") return false;
       const e = cleanInput(ev); if (!e) return false;
-      try { w.dc.send(JSON.stringify(e)); return true; } catch { return false; }
+      // Moves: fast lane, and skipped while the line is backed up (the next move is newer anyway).
+      const ch = e.k === "move" && w.mv?.readyState === "open" ? w.mv : w.dc;
+      if (e.k === "move" && ch.bufferedAmount > 16384) return true;
+      try { ch.send(JSON.stringify(e)); return true; } catch { return false; }
     }
   }
 

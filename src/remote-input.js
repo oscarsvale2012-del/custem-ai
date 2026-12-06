@@ -88,15 +88,30 @@ public static class VyIn {
     if (GetForegroundWindow() != target) { BringWindowToTop(target); SwitchToThisWindow(target, true); }
     System.Threading.Thread.Sleep(40); // let it come to the front before the click lands
   }
+  // The PC's own pointer is hidden while it's controlled, so the viewer only sees their own (no laggy second mouse).
+  [DllImport("user32.dll")] static extern IntPtr CreateCursor(IntPtr inst, int x, int y, int w, int h, byte[] andMask, byte[] xorMask);
+  [DllImport("user32.dll")] static extern bool SetSystemCursor(IntPtr cur, uint id);
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
+  static bool hidden = false;
+  static void HideCursor(bool hide) {
+    if (hide == hidden) return;
+    hidden = hide;
+    if (!hide) { SystemParametersInfo(0x57, 0, IntPtr.Zero, 0); return; } // SPI_SETCURSORS: the normal pointers come back
+    uint[] ids = { 32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651 };
+    var and = new byte[128]; for (int i = 0; i < 128; i++) and[i] = 0xff; var xor = new byte[128];
+    foreach (uint id in ids) SetSystemCursor(CreateCursor(IntPtr.Zero, 0, 0, 32, 32, and, xor), id);
+  }
   public static void Run() {
     try { if (!SetProcessDpiAwarenessContext(new IntPtr(-4))) SetProcessDPIAware(); } catch { SetProcessDPIAware(); }
     Console.Out.WriteLine("ready"); Console.Out.Flush();
     string l;
+    try {
     while ((l = Console.In.ReadLine()) != null) {
       if (l == "q") break;
       string[] p = l.Split(' ');
       try {
-        if (p[0] == "m" && p.Length == 3) MoveTo(int.Parse(p[1]), int.Parse(p[2]));
+        if (p[0] == "c" && p.Length == 2) HideCursor(p[1] == "1");
+        else if (p[0] == "m" && p.Length == 3) MoveTo(int.Parse(p[1]), int.Parse(p[2]));
         else if (p[0] == "t" && p.Length == 2) target = new IntPtr(long.Parse(p[1]));
         else if (p[0] == "r" && p.Length == 3) Rel(int.Parse(p[1]), int.Parse(p[2]));
         else if (p[0] == "f" && p.Length == 1) Focus();
@@ -107,6 +122,7 @@ public static class VyIn {
         else if (p[0] == "u" && p.Length == 2) { int c = int.Parse(p[1]); if (c > 31 && c < 65536) Type((char)c); }
       } catch { }
     }
+    } finally { HideCursor(false); } // stopped, VYRON closed or crashed: the pointer always comes back
   }
 }
 "@
@@ -181,10 +197,10 @@ class RemoteInput {
   /** target: the shared screen in physical pixels { x, y, width, height }, or one shared app window { hwnd }. */
   start(target) {
     this.rect = target;
-    const hello = target?.hwnd ? [`t ${target.hwnd}`, "f"] : ["t 0"];
+    const hello = [...(target?.hwnd ? [`t ${target.hwnd}`, "f"] : ["t 0"]), "c 1"];
     if (this.proc) return this.write(hello);
     const enc = Buffer.from(HELPER, "utf16le").toString("base64");
-    const p = this.spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const p = this.spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], { windowsHide: true, stdio: ["pipe", "ignore", "ignore"] }); // its output isn't read: a full pipe would stall it
     this.proc = p;
     p.on("exit", () => { if (this.proc === p) this.proc = null; });
     p.on("error", () => { if (this.proc === p) this.proc = null; });
@@ -199,7 +215,7 @@ class RemoteInput {
   /** Lets go of every held key and button, then closes the helper. */
   stop() {
     const p = this.proc; if (!p) return;
-    this.write([...releaseLines(this.held), "q"]);
+    this.write([...releaseLines(this.held), "c 0", "q"]);
     this.proc = null;
     try { p.stdin.end(); } catch { /* */ }
     const t = setTimeout(() => { try { p.kill(); } catch { /* */ } }, 1500);

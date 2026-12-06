@@ -713,5 +713,5 @@ body:has(.pc-asks) #toasts{right:auto;left:18px}
 .st-screen.ctl{border-color:rgba(239,68,68,.7);box-shadow:0 0 0 2px rgba(239,68,68,.35)}
 .st-screen.ctl video{cursor:default;outline:none;touch-action:none}
 .st-ctlbar{border-color:rgba(239,68,68,.6)}
-#stWrap:fullscreen{max-height:none;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none}
+#stPrevWrap:fullscreen,#stWrap:fullscreen{max-height:none;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none}
 .st-info{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:12px;color:var(--text-2)}.st-info b{color:var(--text);font-weight:600}

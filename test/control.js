@@ -92,6 +92,20 @@ const inputs = (d) => d.events.filter((e) => e[0] === "input").map((e) => e[1]);
       { k: "wheel", x: 0.5, y: 0.5, dx: 0, dy: 120 }, { k: "key", vk: 65, down: true }, { k: "text", s: "hi" }]);
   });
 
+  await test("less delay: moves use the fast lane, clicks and keys the sure one; a backed-up line skips moves", async () => {
+    const w = B.watching, lanes = [];
+    assert.equal(w.mv?.label, "move", "the fast lane arrived");
+    const spy = (ch, name) => { const s = ch.send; ch.send = (m) => { lanes.push(name + ":" + JSON.parse(m).k); s(m); }; return s; };
+    const s1 = spy(w.mv, "move"), s2 = spy(w.dc, "input");
+    B.input({ k: "move", x: 0.1, y: 0.1 }); B.input({ k: "down", b: "left", x: 0.1, y: 0.1 }); B.input({ k: "key", vk: 65, down: false });
+    assert.deepEqual(lanes, ["move:move", "input:down", "input:key"]);
+    w.mv.bufferedAmount = 99999; lanes.length = 0;
+    assert.equal(B.input({ k: "move", x: 0.2, y: 0.2 }), true); B.input({ k: "key", vk: 66, down: true }); B.input({ k: "key", vk: 66, down: false });
+    assert.deepEqual(lanes, ["input:key", "input:key"], "the move was skipped, keys still go");
+    w.mv.bufferedAmount = 0; w.mv.send = s1; w.dc.send = s2;
+    A.events.length = 0;
+  });
+
   await test("only real input messages get through (no scripts, no odd keys)", async () => {
     const before = inputs(A).length;
     for (const bad of [{ k: "exec", cmd: "calc" }, { k: "key", vk: 999, down: true }, { k: "down", b: "evil", x: 0, y: 0 }, { k: "move", x: "1", y: 0 }, "not json", { k: "text", s: "" }])
@@ -227,7 +241,8 @@ const inputs = (d) => d.events.filter((e) => e[0] === "input").map((e) => e[1]);
     R.stop();
     assert.equal(R.on, false); assert(ended);
     const last = written.pop().trim().split("\n");
-    assert.deepEqual(last.sort(), ["b 4", "k 16 0", "q"]);
+    assert.deepEqual(last.sort(), ["b 4", "c 0", "k 16 0", "q"]);
+    assert.equal(last[last.length - 1], "q"); assert(written[0].includes("c 1"), "the PC's own pointer is hidden while controlled");
     R.handle({ k: "move", x: 0.5, y: 0.5 });
     assert.equal(written.length, 3, "nothing more after stop"); // hello + 2 inputs
   });
@@ -246,9 +261,9 @@ const inputs = (d) => d.events.filter((e) => e[0] === "input").map((e) => e[1]);
     const fake = { stdin: { write: (s) => written.push(s), end() {}, on() {} }, on() {}, kill() {} };
     const R = new RemoteInput({ spawnFn: () => fake });
     R.start(app1);
-    assert.equal(written[0], "t 132456\nf\n", "the helper is told which app");
+    assert.equal(written[0], "t 132456\nf\nc 1\n", "the helper is told which app");
     R.start(rect);
-    assert.equal(written[1], "t 0\n", "back to the whole screen");
+    assert.equal(written[1], "t 0\nc 1\n", "back to the whole screen");
     R.stop();
   });
 

@@ -163,16 +163,21 @@ function morph(root, html) {
 }
 const morphKey = (n) => (n.nodeType === 1 ? n.id || n.getAttribute("data-key") || "" : "");
 const sameKind = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && morphKey(a) === morphKey(b);
+const laterKey = (t, f) => { for (; t; t = t.nextSibling) if (sameKind(f, t)) return true; return false; };
 function morphChildren(from, to) {
   let f = from.firstChild, t = to.firstChild;
   while (t) {
     const nextT = t.nextSibling;
     if (f && !sameKind(f, t) && morphKey(t)) { // an element with an id further on (list order changed): bring it here
       let m = f.nextSibling; while (m && !sameKind(m, t)) m = m.nextSibling;
-      if (m) { from.insertBefore(m, f); f = m; }
+      if (m) {
+        while (f !== m && !morphKey(f)) { const nf = f.nextSibling; from.removeChild(f); f = nf; } // something above it went away: drop that, don't move it
+        if (f !== m) { from.insertBefore(m, f); f = m; }
+      }
     }
     if (!f) from.appendChild(t);
     else if (sameKind(f, t)) { morphNode(f, t); f = f.nextSibling; }
+    else if (morphKey(f) && laterKey(nextT, f)) from.insertBefore(t, f); // something new above an element with an id: add it, keep that element (e.g. the live video)
     else { const nf = f.nextSibling; from.replaceChild(t, f); f = nf; }
     t = nextT;
   }
@@ -1680,7 +1685,7 @@ function streamAfterDraw() {
   const attach = (el, stream) => { if (el && stream && el.srcObject !== stream) { el.srcObject = stream; el.play?.().catch(() => {}); } };
   attach($("#stPreview"), LV.sharing?.stream);
   attach($("#stWatch"), LV.watching?.stream);
-  const hide = !!LV.watching; if (hide !== streamAfterDraw.hidden) { streamAfterDraw.hidden = hide; B.host("watchProtect", hide); }
+  const hide = !!LV.watching || document.fullscreenElement?.id === "stPrevWrap"; if (hide !== streamAfterDraw.hidden) { streamAfterDraw.hidden = hide; B.host("watchProtect", hide); }
   if (ui.route === "stream" && !ui.st.sources && !ui.st.loading && !LV.sharing) ACT.stRefresh();
 }
 const liveFor = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "just started" : m < 60 ? `live for ${m} min` : `live for ${Math.floor(m / 60)} h ${m % 60} min`; };
@@ -1702,8 +1707,8 @@ VIEWS.stream = () => {
     </div>`;
   })() : "";
   const share = sh ? `<div class="panel pad stack">
-      <div class="row"><div class="h3 grow">You're live</div><span class="st-live">LIVE</span></div>
-      <div class="st-screen sm"><video id="stPreview" autoplay muted playsinline></video></div>
+      <div class="row"><div class="h3 grow">You're live</div><button class="btn sm" data-act="stPrevFull">${ic("layout")}Full screen</button><span class="st-live">LIVE</span></div>
+      <div class="st-screen sm" id="stPrevWrap"><video id="stPreview" autoplay muted playsinline></video></div>
       <div class="row" style="gap:10px"><b class="grow ell">${esc(sh.title)}</b><span class="chip">${L.viewerCount()} watching</span><span class="faint" style="font-size:12px">${liveFor(sh.since)}</span></div>
       ${stInfo(st.stats?.send, "Sending")}${stSlow(st.stats?.send)}
       <div class="row"><span class="grow">Quality <span class="faint" style="font-size:12px">${esc(sh.q.label)}</span></span><div class="seg">${Object.entries(VStream.QUALITY).map(([k, q]) => `<button class="${sh.q === q ? "on" : ""}" data-act="stQualityLive" data-q="${k}">${esc(q.name)}</button>`).join("")}</div></div>
@@ -1777,6 +1782,8 @@ Object.assign(ACT, {
   stWatch: (el) => LV?.watch(el.dataset.id),
   stUnwatch: () => LV?.stopWatching(),
   stFull: () => $("#stWrap")?.requestFullscreen?.().catch(() => {}),
+  // your own stream, full screen (VYRON hides itself from the stream meanwhile, so viewers don't get a mirror)
+  stPrevFull: () => $("#stPrevWrap")?.requestFullscreen?.().then(() => streamAfterDraw()).catch(() => {}),
   // remote control
   stCtlAsk: () => { if (LV?.askControl()) toast("Asked. The other PC has to press Allow."); },
   stCtlStop: () => { LV?.input({ k: "release" }); LV?.releaseControl(); },
@@ -1784,6 +1791,7 @@ Object.assign(ACT, {
   async stLockIn() {
     const v = $("#stWatch"); if (!v || LV?.watching?.ctl !== "on") return;
     try { await $("#stWrap").requestFullscreen(); } catch { return toast("Couldn't go full screen.", "error"); }
+    ui.st.lockedIn = true;
     try { await navigator.keyboard?.lock?.(); } catch { /* keys still go through, just not Windows shortcuts */ }
     v.focus();
     toast("Locked in: every key goes to the other PC. To get out, hold Alt+Tab for 1 second (or hold Esc for 2).", "note");
@@ -1867,10 +1875,12 @@ function ctlButtons(L, w) {
   }, true);
   window.addEventListener("blur", () => { down.clear(); disarm(); });
   document.addEventListener("fullscreenchange", () => {
+    if (LV) streamAfterDraw(); // own stream full screen on/off: hide VYRON from the stream or not
     if (document.fullscreenElement?.id === "stWrap") return;
+    ui.st.lockedIn = false;
     try { navigator.keyboard?.unlock?.(); } catch { /* */ }
     if (on()) LV.input({ k: "release" });
   });
-  // control ended while locked in: come back out
-  setInterval(() => { if (document.fullscreenElement?.id === "stWrap" && !on()) document.exitFullscreen().catch(() => {}); }, 500);
+  // control ended while locked in: come back out (plain Full screen stays)
+  setInterval(() => { if (ui.st.lockedIn && document.fullscreenElement?.id === "stWrap" && !on()) { ui.st.lockedIn = false; document.exitFullscreen().catch(() => {}); } }, 500);
 })();
