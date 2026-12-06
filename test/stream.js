@@ -152,6 +152,22 @@ function device(rt, { id, user, token, name }) {
     X.stop(); await settle();
   });
 
+  await test("2K 60 quality: 1440p at 60 fps with a high bitrate cap", async () => {
+    const { QUALITY } = require("../renderer/stream");
+    assert.deepEqual([QUALITY.ultra.width, QUALITY.ultra.height, QUALITY.ultra.fps], [2560, 1440, 60]);
+    assert(QUALITY.ultra.kbps > QUALITY.sharp.kbps * 2);
+    assert.equal(QUALITY.ultra.hint, "motion", "keeps the frame rate up when the network struggles");
+  });
+
+  await test("the video starts fast (start bitrate only on video lines)", async () => {
+    const { boostSdp } = require("../renderer/stream");
+    const sdp = ["v=0", "m=audio 9 UDP 111", "a=fmtp:111 minptime=10", "m=video 9 UDP 96 97", "a=fmtp:96 profile-level-id=42e01f", "a=fmtp:97 apt=96", ""].join("\r\n");
+    const out = boostSdp(sdp, 16000);
+    assert.match(out, /a=fmtp:96 profile-level-id=42e01f;x-google-start-bitrate=9600\r\n/);
+    assert.match(out, /a=fmtp:111 minptime=10\r\n/, "audio untouched");
+    assert.equal(boostSdp(out, 16000), out, "not added twice");
+  });
+
   await test("signed out: no connection", async () => {
     const Y = new Live({ deviceId: "y", WebSocket: rt.WS, RTCPeerConnection: PC, ...noTimers, getAuth: async () => null });
     await Y.start();

@@ -1,7 +1,7 @@
 /* VYRON phone app: log in with your VYRON account, control Claude on your PC, make a game, watch your PC's stream.
    It talks to VYRON on your PC through your account's private live channel (see renderer/stream.js). */
 "use strict";
-const APP_VERSION = "1.0.3";
+const APP_VERSION = "1.1.0";
 const C = window.VYRON_CONFIG || {};
 const URL0 = String(C.supabaseUrl || "").replace(/\/+$/, "");
 const $ = (s) => document.querySelector(s);
@@ -13,7 +13,8 @@ const IC = {
   stream: '<rect x="2.5" y="4" width="19" height="13" rx="2.5"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10.5" r="1.6"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   back: '<path d="m15 5-7 7 7 7"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>',
+  kbd: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
 };
 const ic = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${IC[n] || ""}</svg>`;
 
@@ -107,6 +108,8 @@ function connect() {
     onEvent: (type, d) => {
       if (type === "live") toast(`${d.name} is live: ${d.title}`);
       if (type === "ended") { toast("The stream ended."); closeWatch(); }
+      if (type === "ctl-ok") toast("You're in control. Tap = click, drag = drag, hold = right-click, two fingers = scroll.");
+      if (type === "ctl-end") { toast(VStream.CTL_WHY[d.why] || "Control ended."); $("#kbd")?.blur(); }
     },
   });
   RC = new VStream.RemoteClient({ live: LV, onChange: () => { draw(); syncTask(); } });
@@ -265,8 +268,77 @@ function drawWatch() {
   const l = LV.lives.get(w.id);
   const v = $("#video");
   if (w.stream && v.srcObject !== w.stream) { v.srcObject = w.stream; v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); }
-  setHtml($("#watchBar"), `<span class="live">LIVE</span><b class="ell grow">${esc(l?.name || "")}</b>${w.state === "live" ? "" : w.state === "failed" ? `<span class="faint ell">${esc(w.error || "Couldn't connect")}</span>` : `<i class="spin"></i>`}<button class="btn icon" data-a="full">${ic("full")}</button><button class="btn icon" data-a="unwatch">${ic("x")}</button>`);
+  const c = w.ctl, keys = c === "on" ? `<div class="ctlKeys">${[["Esc", 27], ["Tab", 9], ["⌫", 8], ["Enter", 13], ["←", 37], ["↑", 38], ["↓", 40], ["→", 39]].map(([n, k]) => `<button class="btn" data-a="key" data-k="${k}">${n}</button>`).join("")}</div>` : "";
+  const ctlBtn = c === "on" ? `<button class="btn icon" data-a="kbdOpen">${ic("kbd")}</button><button class="btn stopc" data-a="ctlStop">Stop</button>`
+    : c === "asking" ? `<span class="faint">Waiting for Allow…</span><button class="btn" data-a="ctlStop">Cancel</button>`
+    : LV.canAskControl() ? `<button class="btn pri" data-a="ctlAsk">${ic("mouse")}Control</button>` : "";
+  $("#watch").classList.toggle("ctl", c === "on");
+  setHtml($("#watchBar"), `${keys}${w.ctlError && !c ? `<div class="faint ctlMsg">${esc(w.ctlError)}</div>` : ""}<div class="wrow"><span class="live">LIVE</span><b class="ell grow">${esc(l?.name || "")}</b>${w.state === "live" ? "" : w.state === "failed" ? `<span class="faint ell">${esc(w.error || "Couldn't connect")}</span>` : `<i class="spin"></i>`}${ctlBtn}${c === "on" ? "" : `<button class="btn icon" data-a="full">${ic("full")}</button>`}<button class="btn icon" data-a="unwatch">${ic("x")}</button></div>`);
 }
+/* Remote control with your fingers: tap = click, drag = drag, hold = right-click, two fingers = scroll. */
+(() => {
+  const on = () => LV?.watching?.ctl === "on";
+  const point = (t) => {
+    const v = $("#video"); if (!v || !v.videoWidth) return null;
+    const r = v.getBoundingClientRect(), k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
+    const cw = v.videoWidth * k, ch = v.videoHeight * k;
+    const x = (t.clientX - r.left - (r.width - cw) / 2) / cw, y = (t.clientY - r.top - (r.height - ch) / 2) / ch;
+    return x < 0 || y < 0 || x > 1 || y > 1 ? null : { x, y };
+  };
+  let g = null; // { start, last, at, drag, done, two, y, hold }
+  const send = (ev) => LV?.input(ev);
+  const v = () => $("#video");
+  document.addEventListener("touchstart", (e) => {
+    if (e.target !== v() || !on()) return;
+    e.preventDefault();
+    if (e.touches.length >= 2) { if (g?.drag) send({ k: "up", b: "left", ...g.last }); clearTimeout(g?.hold); const t0 = e.touches[0], t1 = e.touches[1]; g = { two: true, y: (t0.clientY + t1.clientY) / 2, x: (t0.clientX + t1.clientX) / 2, p: point(t0) || { x: 0.5, y: 0.5 } }; return; }
+    const p = point(e.touches[0]); if (!p) { g = null; return; }
+    g = { start: p, last: p, sx: e.touches[0].clientX, sy: e.touches[0].clientY, drag: false, done: false };
+    const me = g;
+    g.hold = setTimeout(() => { if (g === me && !me.drag) { me.done = true; send({ k: "move", ...p }); send({ k: "down", b: "right", ...p }); send({ k: "up", b: "right", ...p }); navigator.vibrate?.(20); } }, 550);
+  }, { passive: false });
+  document.addEventListener("touchmove", (e) => {
+    if (e.target !== v() || !on() || !g) return;
+    e.preventDefault();
+    if (g.two) {
+      if (e.touches.length < 2) return;
+      const t0 = e.touches[0], t1 = e.touches[1], y = (t0.clientY + t1.clientY) / 2, x = (t0.clientX + t1.clientX) / 2;
+      const dy = (g.y - y) * 3, dx = (g.x - x) * 3;
+      if (Math.abs(dy) >= 8 || Math.abs(dx) >= 8) { send({ k: "wheel", ...g.p, dx: Math.round(dx), dy: Math.round(dy) }); g.y = y; g.x = x; }
+      return;
+    }
+    if (g.done) return;
+    const t = e.touches[0], p = point(t); if (!p) return;
+    if (!g.drag && Math.hypot(t.clientX - g.sx, t.clientY - g.sy) > 10) { g.drag = true; clearTimeout(g.hold); send({ k: "move", ...g.start }); send({ k: "down", b: "left", ...g.start }); }
+    if (g.drag) { g.last = p; send({ k: "move", ...p }); }
+  }, { passive: false });
+  const end = (e) => {
+    if (e.target !== v() || !g) return;
+    if (on()) e.preventDefault();
+    if (e.touches.length) return;
+    const x = g; g = null; clearTimeout(x.hold);
+    if (!on() || x.two || x.done) return;
+    if (x.drag) send({ k: "up", b: "left", ...x.last });
+    else { send({ k: "move", ...x.start }); send({ k: "down", b: "left", ...x.start }); send({ k: "up", b: "left", ...x.start }); }
+  };
+  document.addEventListener("touchend", end, { passive: false });
+  document.addEventListener("touchcancel", end, { passive: false });
+  // The phone keyboard: letters are typed as text, special keys as keys.
+  const kbd = () => $("#kbd");
+  document.addEventListener("beforeinput", (e) => {
+    if (e.target !== kbd()) return;
+    e.preventDefault();
+    if (!on()) return;
+    if (e.inputType === "insertText" && e.data) send({ k: "text", s: e.data });
+    else if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") A.key({ dataset: { k: 13 } });
+    else if (e.inputType === "deleteContentBackward") A.key({ dataset: { k: 8 } });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target !== kbd() || !on()) return;
+    const vk = { Backspace: 8, Enter: 13, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[e.key];
+    if (vk) { e.preventDefault(); A.key({ dataset: { k: vk } }); }
+  });
+})();
 function closeWatch() { const v = $("#video"); if (v) v.srcObject = null; $("#watch").hidden = true; if (LV?.watching) LV.stopWatching(); }
 setInterval(() => { if (!$("#watch").hidden) drawWatch(); }, 700);
 
@@ -299,6 +371,10 @@ const A = {
   revise: (el) => { ui.revise = ui.revise === el.dataset.id ? null : el.dataset.id; draw(); if (ui.revise) $("#input").focus(); },
   watch: (el) => { LV.watch(el.dataset.id); openWatch(); },
   unwatch: () => closeWatch(),
+  ctlAsk: () => { if (LV?.askControl(phoneName())) { toast("Asked. Press Allow on your PC."); drawWatch(); } },
+  ctlStop: () => { LV?.input({ k: "release" }); LV?.releaseControl(); $("#kbd")?.blur(); drawWatch(); },
+  kbdOpen: () => { const k = $("#kbd"); k.value = ""; k.focus(); },
+  key: (el) => { const vk = +el.dataset.k; if (LV?.input({ k: "key", vk, down: true })) LV.input({ k: "key", vk, down: false }); },
   full: () => { const v = $("#video"); (v.webkitEnterFullscreen ? v.webkitEnterFullscreen() : v.requestFullscreen?.()); },
   pickPc: (el) => { RC.want = el.dataset.id; draw(); },
   update: () => (ui.update ? doUpdate() : checkUpdate(true)),

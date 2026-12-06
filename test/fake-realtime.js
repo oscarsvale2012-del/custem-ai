@@ -47,10 +47,17 @@ class PC {
     if (d.type === "answer") { // the sharer got the answer: both ends connect, the viewer gets the video
       for (const p of [this, this.peer]) { p.connectionState = "connected"; p.onconnectionstatechange?.(); }
       this.peer.ontrack?.({ streams: [this.stream] });
+      for (const dc of this.dcs || []) { // data channels open; the viewer's end sends to the sharer's onmessage
+        dc.readyState = "open";
+        const far = { label: dc.label, readyState: "open", send: (m) => { if (dc.readyState === "open" && far.readyState === "open") dc.onmessage?.({ data: m }); }, close() { this.readyState = "closed"; } };
+        dc.far = far;
+        this.peer.ondatachannel?.({ channel: far });
+      }
     }
   }
   async addIceCandidate(c) { this.cands.push(c); }
-  close() { this.connectionState = "closed"; this.closed = true; }
+  createDataChannel(label) { const dc = { label, readyState: "connecting", close() { this.readyState = "closed"; if (this.far) this.far.readyState = "closed"; } }; (this.dcs = this.dcs || []).push(dc); return dc; }
+  close() { this.connectionState = "closed"; this.closed = true; for (const dc of this.dcs || []) dc.close(); }
 }
 function fakeStream() {
   const v = { kind: "video", stopped: false, stop() { this.stopped = true; } };

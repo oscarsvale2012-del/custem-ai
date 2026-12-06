@@ -11,8 +11,69 @@
     smooth: { name: "Smooth", label: "720p · 30 fps", width: 1280, height: 720, fps: 30, kbps: 2500, hint: "motion" },
     balanced: { name: "Balanced", label: "1080p · 30 fps", width: 1920, height: 1080, fps: 30, kbps: 4500, hint: "motion" },
     sharp: { name: "Sharp text", label: "1440p · 15 fps", width: 2560, height: 1440, fps: 15, kbps: 6000, hint: "detail" },
+    ultra: { name: "2K 60", label: "1440p · 60 fps (needs fast internet)", width: 2560, height: 1440, fps: 60, kbps: 16000, hint: "motion" },
   };
   const LIVE_EVERY = 10000, LIVE_GONE = 30000, WATCH_WAIT = 15000, HEARTBEAT = 25000;
+  /* Remote control: the viewer asks, the streaming PC must press Allow every time. */
+  const CTL_IDLE = 60000, CTL_HB = 5000, CTL_ASK_WAIT = 60000;
+  const CTL_WHY = {
+    stopped: "The PC stopped your control.", stream: "The stream ended, so control ended.", left: "Control ended.",
+    idle: "Control ended: nothing came through for a minute.", viewer: "You stopped controlling.", locked: "VYRON on the PC was locked, so control ended.",
+  };
+
+  /* Keyboard: KeyboardEvent.code → Windows virtual-key number (the PC types with its own keyboard layout). */
+  const VK = { Enter: 13, NumpadEnter: 13, Backspace: 8, Tab: 9, Escape: 27, Space: 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
+    ShiftLeft: 160, ShiftRight: 161, ControlLeft: 162, ControlRight: 163, AltLeft: 164, AltRight: 165, MetaLeft: 91, MetaRight: 92,
+    CapsLock: 20, Delete: 46, Insert: 45, Home: 36, End: 35, PageUp: 33, PageDown: 34, Minus: 189, Equal: 187, BracketLeft: 219, BracketRight: 221,
+    Backslash: 220, Semicolon: 186, Quote: 222, Comma: 188, Period: 190, Slash: 191, Backquote: 192, IntlBackslash: 226, ContextMenu: 93,
+    NumpadMultiply: 106, NumpadAdd: 107, NumpadSubtract: 109, NumpadDecimal: 110, NumpadDivide: 111, PrintScreen: 44, ScrollLock: 145, Pause: 19, NumLock: 144 };
+  function vkFor(code) {
+    code = String(code || "");
+    if (VK[code]) return VK[code];
+    let m;
+    if ((m = /^Key([A-Z])$/.exec(code))) return m[1].charCodeAt(0);
+    if ((m = /^Digit([0-9])$/.exec(code))) return 48 + +m[1];
+    if ((m = /^Numpad([0-9])$/.exec(code))) return 96 + +m[1];
+    if ((m = /^F([0-9]{1,2})$/.exec(code)) && +m[1] >= 1 && +m[1] <= 24) return 111 + +m[1];
+    return 0;
+  }
+  /** Only these input messages exist; anything else is dropped. x/y are 0..1 of the shared screen. */
+  function cleanInput(ev) {
+    if (!ev || typeof ev !== "object") return null;
+    const p = (n) => (typeof n === "number" && isFinite(n) ? Math.min(1, Math.max(0, n)) : null);
+    const x = p(ev.x), y = p(ev.y);
+    switch (ev.k) {
+      case "hb": case "release": return { k: ev.k };
+      case "move": return x === null || y === null ? null : { k: "move", x, y };
+      case "down": case "up": return x === null || y === null || !["left", "right", "middle"].includes(ev.b) ? null : { k: ev.k, b: ev.b, x, y };
+      case "wheel": {
+        const w = (n) => (typeof n === "number" && isFinite(n) ? Math.max(-2400, Math.min(2400, Math.round(n))) : 0);
+        const dx = w(ev.dx), dy = w(ev.dy);
+        return x === null || y === null || (!dx && !dy) ? null : { k: "wheel", x, y, dx, dy };
+      }
+      case "key": return Number.isInteger(ev.vk) && ev.vk > 0 && ev.vk < 255 ? { k: "key", vk: ev.vk, down: !!ev.down } : null;
+      case "text": {
+        const s = typeof ev.s === "string" ? ev.s.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").slice(0, 200) : "";
+        return s ? { k: "text", s } : null;
+      }
+    }
+    return null;
+  }
+
+  /** Lets the video start fast instead of creeping up from a blurry start (WebRTC starts at ~0.3 Mbps). */
+  function boostSdp(sdp, kbps) {
+    const start = Math.round(kbps * 0.6);
+    return String(sdp).split(/(?=^m=)/m).map((sec) => (sec.startsWith("m=video")
+      ? sec.replace(/^(a=fmtp:\d+ (?!.*x-google-start-bitrate).*?)(\r?)$/gm, `$1;x-google-start-bitrate=${start}$2`) : sec)).join("");
+  }
+  /** H.264 first: measured 1080p55 where VP8 gave 720p at the same speed, uses the graphics card when it can,
+      and it's what iPhones play best. (Must be the receiver's codec list, or Chrome refuses it.) */
+  function codecOrder(Receiver) {
+    const all = Receiver?.getCapabilities?.("video")?.codecs || [];
+    if (!all.some((c) => /h264/i.test(c.mimeType))) return [];
+    const rank = (c) => (/h264/i.test(c.mimeType) ? 0 : 1);
+    return [...all].sort((a, b) => rank(a) - rank(b));
+  }
 
   /** Friendly text for a channel join that was refused. */
   function joinError(resp) {
@@ -38,7 +99,8 @@
       this.status = "off"; this.error = null;
       this.lives = new Map(); // deviceId -> { id, name, title, since, seen }
       this.sharing = null; // { stream, title, since, viewers: Map(deviceId -> { pc, state }) }
-      this.watching = null; // { id, pc, stream, state, error }
+      this.watching = null; // { id, pc, stream, state, error, dc, ctl: null|"asking"|"on", ctlError }
+      this.control = null; // streamer: { id, name, state: "asking"|"on", at, since, last }
       this.ref = 0; this.joinRef = null; this.joined = false; this.ws = null; this.tries = 0; this.closed = false;
       this.name = "This PC";
     }
@@ -118,7 +180,7 @@
     }
 
     /* ---------- who's live ---------- */
-    announce() { const s = this.sharing; this.send("live", { name: this.name, title: s.title, since: s.since }); }
+    announce() { const s = this.sharing; this.send("live", { name: this.name, title: s.title, since: s.since, ctl: !!s.controllable }); }
     sweep() {
       const t = this.now(); let any = false;
       for (const [id, l] of this.lives) if (t - l.seen > LIVE_GONE) { this.lives.delete(id); any = true; }
@@ -138,7 +200,7 @@
         default: return this.other(s, from); // the phone remote (see RemotePC / RemoteClient below)
         case "live": {
           const isNew = !this.lives.has(from);
-          this.lives.set(from, { id: from, name: String(s.name || "Another device").slice(0, 80), title: String(s.title || "Screen").slice(0, 120), since: +s.since || this.now(), seen: this.now() });
+          this.lives.set(from, { id: from, name: String(s.name || "Another device").slice(0, 80), title: String(s.title || "Screen").slice(0, 120), since: +s.since || this.now(), seen: this.now(), ctl: !!s.ctl });
           if (isNew) this.emit("live", this.lives.get(from));
           this.changed(); return;
         }
@@ -147,12 +209,15 @@
           if (this.watching?.id === from) { this.closeWatch(); this.emit("ended", { id: from }); }
           this.changed(); return;
         }
+        case "ctl-ask": return this.ctlAsk(from, s);
+        case "ctl-stop": return this.control?.id === from && this.stopControl("viewer");
+        case "ctl-ok": case "ctl-no": case "ctl-end": return this.ctlReply(from, s);
         case "watch": return this.sharing && this.addViewer(from);
         case "leave": return this.dropViewer(from);
         case "offer": return this.gotOffer(from, s.sdp);
         case "answer": {
           const v = this.sharing?.viewers.get(from); if (!v) return;
-          await v.pc.setRemoteDescription(s.sdp); v.ready = true;
+          await v.pc.setRemoteDescription({ type: s.sdp.type, sdp: boostSdp(s.sdp.sdp, this.sharing.q.kbps) }); v.ready = true;
           for (const c of v.queue.splice(0)) await v.pc.addIceCandidate(c).catch(() => {});
           return;
         }
@@ -174,9 +239,10 @@
     }
 
     /* ---------- sharing (this device goes live) ---------- */
-    startShare(stream, title, quality) {
+    /** opts.control: a whole screen is shared, so viewers may ask for control (the PC still has to press Allow). */
+    startShare(stream, title, quality, opts = {}) {
       if (this.sharing) this.stopShare();
-      this.sharing = { stream, title: title || "Screen", since: this.now(), viewers: new Map(), q: QUALITY[quality] || QUALITY.balanced };
+      this.sharing = { stream, title: title || "Screen", since: this.now(), viewers: new Map(), q: QUALITY[quality] || QUALITY.balanced, controllable: !!opts.control };
       const v = stream.getVideoTracks?.()[0];
       if (v) v.onended = () => this.stopShare(); // stopped from Windows ("Stop sharing")
       this.announce();
@@ -184,6 +250,7 @@
     }
     stopShare() {
       const s = this.sharing; if (!s) return;
+      this.stopControl("stream");
       this.sharing = null;
       for (const v of s.viewers.values()) { try { v.pc.close(); } catch { /* */ } }
       for (const t of s.stream.getTracks?.() || []) { try { t.stop(); } catch { /* */ } }
@@ -203,18 +270,30 @@
           try {
             const p = sender.getParameters(); p.encodings = p.encodings?.length ? p.encodings : [{}];
             p.encodings[0].maxBitrate = s.q.kbps * 1000; p.encodings[0].maxFramerate = s.q.fps;
+            p.encodings[0].priority = "high"; p.encodings[0].networkPriority = "high";
             p.degradationPreference = s.q.hint === "motion" ? "maintain-framerate" : "maintain-resolution";
             await sender.setParameters(p);
           } catch { /* the browser picks */ }
+          try {
+            const order = codecOrder(this.o.RTCRtpReceiver || root.RTCRtpReceiver);
+            const tr = order.length && v.pc.getTransceivers?.().find((x) => x.sender === sender);
+            if (tr?.setCodecPreferences) tr.setCodecPreferences(order);
+          } catch { /* keep the default codec */ }
         }
       }
+      // Remote control input comes back on this channel (used only after the PC presses Allow).
+      if (s.controllable && v.pc.createDataChannel) {
+        try { v.dc = v.pc.createDataChannel("input", { ordered: true }); v.dc.onmessage = (e) => this.gotInput(id, e.data); } catch { /* no control */ }
+      }
       const offer = await v.pc.createOffer();
+      offer.sdp = boostSdp(offer.sdp, s.q.kbps);
       await v.pc.setLocalDescription(offer);
       this.send("offer", { to: id, sdp: { type: offer.type, sdp: offer.sdp } });
       this.changed();
     }
     dropViewer(id, quiet) {
       const v = this.sharing?.viewers.get(id); if (!v) return;
+      if (this.control?.id === id) this.stopControl("left");
       this.sharing.viewers.delete(id);
       try { v.pc.close(); } catch { /* */ }
       if (!quiet) this.changed();
@@ -240,6 +319,7 @@
         if (st === "failed") { w.state = "failed"; w.error = "Couldn't connect. The two networks may block direct connections (school/work Wi-Fi). Try both on the same Wi-Fi."; }
         this.changed();
       });
+      w.pc.ondatachannel = (e) => { if (this.watching === w && e.channel?.label === "input") { w.dc = e.channel; this.changed(); } };
       w.pc.ontrack = (e) => { w.stream = e.streams?.[0] || w.stream; if (w.state !== "live") { w.state = "live"; w.error = null; } this.changed(); };
       await w.pc.setRemoteDescription(sdp); w.ready = true;
       for (const c of w.queue.splice(0)) await w.pc.addIceCandidate(c).catch(() => {});
@@ -250,7 +330,7 @@
     closeWatch() {
       const w = this.watching; if (!w) return;
       this.watching = null;
-      this.T.ct(w.timer);
+      this.T.ct(w.timer); this.T.ct(w.ctlAskTimer); this.T.ci(w.hb);
       if (w.pc) { try { w.pc.close(); } catch { /* */ } }
     }
     stopWatching() {
@@ -258,6 +338,88 @@
       this.send("leave", { to: w.id });
       this.closeWatch();
       this.changed();
+    }
+
+    /* ---------- remote control: streaming PC side ---------- */
+    ctlAsk(from, s) {
+      const sh = this.sharing;
+      const no = (why) => this.send("ctl-no", { to: from, why });
+      if (!sh || !sh.controllable) return no("This stream can't be controlled. The PC has to share a whole screen.");
+      if (!sh.viewers.has(from)) return no("Watch the stream first.");
+      if (this.control && this.control.id !== from) return no(this.control.state === "on" ? "Someone else is controlling this PC right now." : "Someone else is asking right now. Try again in a moment.");
+      if (this.control?.state === "on") return this.send("ctl-ok", { to: from }); // asked again while already allowed
+      this.T.ct(this.ctlAskTimer);
+      const c = this.control = { id: from, name: String(s.name || "Another device").slice(0, 60), state: "asking", at: this.now() };
+      this.ctlAskTimer = this.T.st(() => { if (this.control === c && c.state === "asking") this.answerControl(false, "Nobody answered on the PC."); }, CTL_ASK_WAIT);
+      this.emit("ctl-ask", c);
+      this.changed();
+    }
+    /** The person at the PC pressed Allow (yes) or Deny. Never called by itself. */
+    answerControl(yes, why) {
+      const c = this.control; if (!c || c.state !== "asking") return false;
+      this.T.ct(this.ctlAskTimer);
+      if (!yes || !this.sharing?.viewers.has(c.id)) {
+        this.control = null;
+        this.send("ctl-no", { to: c.id, why: why || "The PC said no." });
+        this.changed(); return false;
+      }
+      c.state = "on"; c.since = c.last = this.now();
+      this.send("ctl-ok", { to: c.id });
+      this.ctlTimer = this.T.si(() => { if (this.control === c && this.now() - c.last > CTL_IDLE) this.stopControl("idle"); }, CTL_HB);
+      this.emit("ctl-on", c);
+      this.changed(); return true;
+    }
+    /** Ends control right away (Stop button, panic key, stream stopped, viewer left, idle, locked). */
+    stopControl(why = "stopped") {
+      const c = this.control; if (!c) return;
+      this.control = null;
+      this.T.ct(this.ctlAskTimer); this.T.ci(this.ctlTimer);
+      this.send(c.state === "on" ? "ctl-end" : "ctl-no", { to: c.id, why });
+      if (c.state === "on") this.emit("ctl-off", { id: c.id, name: c.name, why });
+      this.changed();
+    }
+    gotInput(from, data) {
+      const c = this.control;
+      if (!c || c.state !== "on" || c.id !== from || typeof data !== "string" || data.length > 2000) return;
+      let ev; try { ev = cleanInput(JSON.parse(data)); } catch { return; }
+      if (!ev) return;
+      c.last = this.now();
+      if (ev.k !== "hb") this.emit("input", ev);
+    }
+
+    /* ---------- remote control: viewer side ---------- */
+    canAskControl() { const w = this.watching; return !!(w && w.state === "live" && this.lives.get(w.id)?.ctl); }
+    askControl(name) {
+      const w = this.watching; if (!w || w.state !== "live" || w.ctl) return false;
+      w.ctl = "asking"; w.ctlError = null;
+      if (!this.send("ctl-ask", { to: w.id, name: name || this.name })) { w.ctl = null; w.ctlError = "Not connected to the live service yet."; this.changed(); return false; }
+      w.ctlAskTimer = this.T.st(() => { if (this.watching === w && w.ctl === "asking") { w.ctl = null; w.ctlError = "The PC didn't answer."; this.changed(); } }, CTL_ASK_WAIT + 5000);
+      this.changed(); return true;
+    }
+    ctlReply(from, s) {
+      const w = this.watching; if (!w || w.id !== from) return;
+      this.T.ct(w.ctlAskTimer);
+      if (s.t === "ctl-ok") {
+        if (w.ctl !== "on") { w.ctl = "on"; w.ctlError = null; this.T.ci(w.hb); w.hb = this.T.si(() => this.input({ k: "hb" }), CTL_HB); this.emit("ctl-ok", { id: from }); }
+      } else {
+        const was = w.ctl; w.ctl = null; this.T.ci(w.hb);
+        w.ctlError = s.t === "ctl-no" ? String(s.why || "The PC said no.").slice(0, 160) : CTL_WHY[s.why] || CTL_WHY.left;
+        if (was === "on") this.emit("ctl-end", { id: from, why: s.why });
+      }
+      this.changed();
+    }
+    releaseControl() {
+      const w = this.watching; if (!w?.ctl) return;
+      this.send("ctl-stop", { to: w.id });
+      w.ctl = null; w.ctlError = null; this.T.ci(w.hb); this.T.ct(w.ctlAskTimer);
+      this.changed();
+    }
+    /** Send one input to the PC you control. Returns false when it can't. */
+    input(ev) {
+      const w = this.watching;
+      if (!w || w.ctl !== "on" || !w.dc || w.dc.readyState !== "open") return false;
+      const e = cleanInput(ev); if (!e) return false;
+      try { w.dc.send(JSON.stringify(e)); return true; } catch { return false; }
     }
   }
 
@@ -357,7 +519,7 @@
     }
   }
 
-  const api = { Live, joinError, ICE, QUALITY, RemotePC, RemoteClient, slimState, slimTask, REMOTE_METHODS };
+  const api = { Live, joinError, ICE, QUALITY, RemotePC, RemoteClient, slimState, slimTask, REMOTE_METHODS, vkFor, cleanInput, CTL_WHY, boostSdp };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.VStream = api;
 })(typeof window !== "undefined" ? window : globalThis);

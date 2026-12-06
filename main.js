@@ -7,6 +7,7 @@ const { Backend } = require("./src/core");
 const { dispatch, lockedState } = require("./src/api");
 const { AccountManager, loadAccountConfig } = require("./src/account");
 const { ControlServer } = require("./src/control");
+const { RemoteInput } = require("./src/remote-input");
 
 let win;
 let backend;
@@ -270,6 +271,14 @@ ipcMain.handle("host", async (_e, cmd, arg) => {
     if (_e.sender !== win?.webContents || !auth || auth.locked || !auth.cfg) return null;
     return { url: auth.cfg.url, key: auth.cfg.key, token: await auth.token(), userId: auth.user.id, name: os.hostname() };
   }
+  // Stream remote control: only after the person at this PC pressed Allow in the VYRON window.
+  if (cmd === "controlAsk" && _e.sender === win?.webContents) { showWindow(); win.flashFrame(true); return null; } // so the Allow / Deny question is seen
+  if (cmd === "controlOn" && _e.sender === win?.webContents) return controlOn(arg);
+  // While this window watches a stream, it's left out of screen captures, so watching your own screen doesn't make an endless mirror.
+  if (cmd === "watchProtect" && _e.sender === win?.webContents) { win.setContentProtection(!!arg); return null; }
+  if (cmd === "controlInput" && _e.sender === win?.webContents) { if (ctl) ctl.input.handle(arg); return null; }
+  if (cmd === "controlOff" && _e.sender === win?.webContents) { controlOff(false); return null; }
+  if (cmd === "controlBannerStop" && ctl && ctl.banners.some((b) => !b.isDestroyed() && b.webContents === _e.sender)) { controlOff(true); return null; }
   if (cmd === "hotkeysPause") { hotkeysPaused = !!arg; applyHotkeys(); return null; } // while a shortcut box is recording keys
   return null;
 });
@@ -277,6 +286,55 @@ ipcMain.handle("host", async (_e, cmd, arg) => {
 /* ---------- Stream (live screen share, nothing is saved) ----------
    The Stream page picks a screen or window here; the next getDisplayMedia from the VYRON window gets exactly that one. */
 let streamPicked = null;
+let streamDisplay = null;
+
+/* Remote control: the viewer's mouse and keyboard are done here, on the shared screen.
+   A red banner with Stop shows on every screen, and Ctrl+Alt+X stops it at once. */
+let ctl = null; // { who, input: RemoteInput, banners: BrowserWindow[] }
+function sharedRect() {
+  const all = screen.getAllDisplays();
+  const d = (streamDisplay?.displayId && all.find((x) => String(x.id) === streamDisplay.displayId)) || (all.length === 1 ? all[0] : null);
+  if (!d) return null;
+  if (process.platform === "win32" && screen.dipToScreenRect) return screen.dipToScreenRect(null, d.bounds); // physical pixels
+  const f = d.scaleFactor || 1;
+  return { x: Math.round(d.bounds.x * f), y: Math.round(d.bounds.y * f), width: Math.round(d.bounds.width * f), height: Math.round(d.bounds.height * f) };
+}
+function controlOn(arg) {
+  if (process.platform !== "win32" || !streamDisplay || !auth || auth.locked) return false;
+  const rect = streamDisplay.hwnd ? { hwnd: streamDisplay.hwnd } : sharedRect(); // one app: the mouse and keys stay in that app
+  if (!rect) return false;
+  const who = String(arg?.who || "Another device").replace(/[\u0000-\u001f]/g, "").slice(0, 60);
+  if (ctl) { ctl.who = who; ctl.input.start(rect); return true; }
+  ctl = { who, input: new RemoteInput(), banners: [] };
+  ctl.input.start(rect);
+  ctl.banners = screen.getAllDisplays().map((d) => {
+    const W = 520, H = 56;
+    const b = new BrowserWindow({
+      width: W, height: H, x: Math.round(d.bounds.x + (d.bounds.width - W) / 2), y: d.bounds.y + 10,
+      frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      focusable: false, skipTaskbar: true, hasShadow: false, show: false, alwaysOnTop: true, backgroundColor: "#00000000",
+      webPreferences: { preload: path.join(__dirname, "preload.js"), sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    b.setAlwaysOnTop(true, "screen-saver");
+    b.setVisibleOnAllWorkspaces(true);
+    b.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    b.webContents.on("will-navigate", (e) => e.preventDefault());
+    b.loadFile(path.join(__dirname, "renderer", "control.html"), { query: { who, stop: STOP_KEY } });
+    b.once("ready-to-show", () => b.showInactive());
+    return b;
+  });
+  applyHotkeys();
+  return true;
+}
+/** fromPC: stopped here (banner Stop, Ctrl+Alt+X, lock), so the VYRON window tells the viewer. */
+function controlOff(fromPC) {
+  if (!ctl) return;
+  const c = ctl; ctl = null;
+  c.input.stop();
+  for (const b of c.banners) if (!b.isDestroyed()) b.destroy();
+  applyHotkeys();
+  if (fromPC && win && !win.isDestroyed()) win.webContents.send("event", "controlStopped", {});
+}
 async function streamSources() {
   const list = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
   return list.filter((s) => s.name && !/^VYRON$/.test(s.name) && !s.thumbnail.isEmpty())
@@ -289,6 +347,9 @@ function setupStreamCapture() {
     try {
       const src = (await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 0, height: 0 } })).find((s) => s.id === p.id);
       if (!src) return callback({});
+      // what control acts on: a whole screen, or one app window ("window:<handle>:0")
+      const hwnd = /^window:(\d+):/.exec(src.id)?.[1];
+      streamDisplay = src.id.startsWith("screen:") ? { displayId: String(src.display_id || "") } : hwnd ? { hwnd } : null;
       callback(p.audio && process.platform === "win32" ? { video: src, audio: "loopback" } : { video: src });
     } catch { callback({}); }
   });
@@ -298,7 +359,7 @@ function setupStreamCapture() {
 let hotkeysPaused = false;
 function applyHotkeys() {
   globalShortcut.unregisterAll();
-  if (!backend || !started) return;
+  if (!backend || !started) { if (ctl) { try { globalShortcut.register(STOP_KEY, () => controlOff(true)); } catch { /* taken */ } } return; }
   const errors = {};
   if (!hotkeysPaused) for (const [id, key] of Object.entries(backend.hotkeys())) {
     if (!key) continue;
@@ -312,7 +373,7 @@ function applyHotkeys() {
     if (!ok) errors[id] = `${key} is taken by another program. Pick another shortcut.`;
   }
   // While VYRON uses the computer: Ctrl+Alt+X stops it (shown on the purple glow).
-  if (glowWins.length) { try { globalShortcut.register(STOP_KEY, () => backend.pcRevoke()); } catch { /* taken */ } }
+  if (glowWins.length || ctl) { try { globalShortcut.register(STOP_KEY, () => { if (ctl) controlOff(true); if (glowWins.length) backend.pcRevoke(); }); } catch { /* taken */ } }
   backend.hotkeyErrors = errors;
   backend.hotkeysLive = !hotkeysPaused;
   backend.changed();
@@ -388,7 +449,7 @@ app.whenReady().then(async () => {
   const sendState = () => send("state", !auth.locked && started ? backend.publicState() : lockedState(auth));
   backend.on("state", (s) => !auth.locked && send("state", s));
   backend.on("log", (l) => !auth.locked && send("log", l));
-  auth.on("change", sendState);
+  auth.on("change", () => { if (auth.locked && ctl) controlOff(true); sendState(); });
   auth.on("signedIn", async () => { await startBackend(); sendState(); backend.accountSignedIn(auth).catch(() => {}); });
   auth.on("signedOut", async () => {
     // Restart into the sign-in screen with everything stopped (your data was saved to your account first).

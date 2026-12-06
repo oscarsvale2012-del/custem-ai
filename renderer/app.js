@@ -36,6 +36,7 @@ const ago = (t) => {
 const initials = (n) => String(n || "?").replace(/[^\p{L}\p{N} ]/gu, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
 
 const ICON = {
+  lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
   dashboard: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   workspace: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
   agents: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 6 4.8"/>',
@@ -223,7 +224,7 @@ function draw() {
   setText($("#subtitle"), SUB[ui.route] || "");
   const C = S.claude;
   morph($("#topActions"), C.busy ? `<button class="btn sm" data-go="claude"><span class="spinner"></span>${C.running} Claude task${C.running === 1 ? "" : "s"} working${C.queued ? ` · ${C.queued} waiting` : ""}</button>${ui.route === "claude" ? "" : estopBtn()}` : S.paused ? `<button class="btn sm" data-go="claude">${ic("pause")}Paused — add detail</button>` : "");
-  const ov = pcOverlay(); if (ov !== lastOverlay) { $("#drawerRoot").innerHTML = ov; lastOverlay = ov; }
+  const ov = pcOverlay() + ctlOverlay(); if (ov !== lastOverlay) { $("#drawerRoot").innerHTML = ov; lastOverlay = ov; }
   // The installed app glows the whole screen (separate windows); the browser version glows inside the page.
   document.body.classList.toggle("vy-glow", !desktop && !!S.pc?.glow);
   const doing = !!(S.pc?.doIt || S.pc?.doItTask), shown = $("#modalRoot .bl-doit");
@@ -1633,6 +1634,7 @@ document.addEventListener("pointerdown", (e) => {
     if (type === "alert" && payload.askId) ding("approval"); // the question itself (with Deny and Allow) is on screen
     else if (type === "alert") { toast(payload.title + " — " + payload.body, ["done", "drop", "timer"].includes(payload.kind) ? "" : payload.kind === "approval" ? "note" : "error"); ding(payload.kind === "login" ? "failed" : payload.kind === "drop" || payload.kind === "timer" ? "done" : payload.kind); }
     if (type === "openTask") { ui.taskId = payload; go("claude"); }
+    if (type === "controlStopped" && LV?.control) { LV.stopControl("stopped"); toast("Stopped: the other device can't control this PC anymore."); }
   });
   try {
     S = await B.call("publicState");
@@ -1658,6 +1660,14 @@ function streamAfterDraw() {
       onEvent: (type, d) => {
         if (type === "live") { toast(`${d.name} is live: ${d.title}. Open Stream to watch.`, "note"); ding("message"); }
         if (type === "ended") toast("The stream ended.");
+        // Remote control, this PC is streaming: ask → Allow/Deny here; on → main does the input; off → main stops.
+        if (type === "ctl-ask") { ding("approval"); B.host("controlAsk"); }
+        if (type === "ctl-on") B.host("controlOn", { who: d.name }).then((ok) => { if (!ok && LV.control) { LV.stopControl("stopped"); toast("Couldn't start control here. Stop sharing, go live again and try again.", "error"); } });
+        if (type === "ctl-off") { B.host("controlOff"); toast(d.why === "idle" ? "Control ended: nothing came through for a minute." : "Control ended."); }
+        if (type === "input") B.host("controlInput", d);
+        // this PC is watching and controls the other one
+        if (type === "ctl-ok") { toast("You're in control. Click the stream to use it; your keys go to the other PC while it's selected.", "note"); setTimeout(() => $("#stWatch")?.focus(), 50); }
+        if (type === "ctl-end") toast(VStream.CTL_WHY[d.why] || "Control ended.");
       },
     });
     LV.start();
@@ -1670,6 +1680,7 @@ function streamAfterDraw() {
   const attach = (el, stream) => { if (el && stream && el.srcObject !== stream) { el.srcObject = stream; el.play?.().catch(() => {}); } };
   attach($("#stPreview"), LV.sharing?.stream);
   attach($("#stWatch"), LV.watching?.stream);
+  const hide = !!LV.watching; if (hide !== streamAfterDraw.hidden) { streamAfterDraw.hidden = hide; B.host("watchProtect", hide); }
   if (ui.route === "stream" && !ui.st.sources && !ui.st.loading && !LV.sharing) ACT.stRefresh();
 }
 const liveFor = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "just started" : m < 60 ? `live for ${m} min` : `live for ${Math.floor(m / 60)} h ${m % 60} min`; };
@@ -1684,8 +1695,9 @@ VIEWS.stream = () => {
     const l = L.lives.get(w.id);
     return `<div class="panel pad stack st-watchp">
       <div class="row" style="gap:10px"><span class="st-live">LIVE</span><b class="ell">${esc(l?.name || "Your other device")}</b><span class="faint ell grow">${esc(l?.title || "")}</span>
-        <button class="btn sm" data-act="stFull">${ic("layout")}Full screen</button><button class="btn sm danger" data-act="stUnwatch">${ic("x")}Stop watching</button></div>
-      <div class="st-screen"><video id="stWatch" autoplay playsinline></video>${w.state === "live" && w.stream ? "" : `<div class="st-over">${w.state === "failed" ? `<b>Couldn't watch</b><span>${esc(w.error || "")}</span><button class="btn sm" data-act="stWatch" data-id="${esc(w.id)}">Try again</button>` : `<span class="spinner"></span><span>Connecting to ${esc(l?.name || "the stream")}…</span>`}</div>`}</div>
+        ${ctlButtons(L, w)}<button class="btn sm" data-act="stFull">${ic("layout")}Full screen</button><button class="btn sm danger" data-act="stUnwatch">${ic("x")}Stop watching</button></div>
+      ${w.ctlError ? `<div class="faint" style="font-size:12px">${esc(w.ctlError)}</div>` : ""}
+      <div class="st-screen ${w.ctl === "on" ? "ctl" : ""}" id="stWrap"><video id="stWatch" autoplay playsinline ${w.ctl === "on" ? `tabindex="0"` : ""}></video>${w.state === "live" && w.stream ? "" : `<div class="st-over">${w.state === "failed" ? `<b>Couldn't watch</b><span>${esc(w.error || "")}</span><button class="btn sm" data-act="stWatch" data-id="${esc(w.id)}">Try again</button>` : `<span class="spinner"></span><span>Connecting to ${esc(l?.name || "the stream")}…</span>`}</div>`}</div>
     </div>`;
   })() : "";
   const share = sh ? `<div class="panel pad stack">
@@ -1693,7 +1705,7 @@ VIEWS.stream = () => {
       <div class="st-screen sm"><video id="stPreview" autoplay muted playsinline></video></div>
       <div class="row" style="gap:10px"><b class="grow ell">${esc(sh.title)}</b><span class="chip">${L.viewerCount()} watching</span><span class="faint" style="font-size:12px">${liveFor(sh.since)}</span></div>
       <button class="btn danger wide" data-act="stStop">${ic("x")}Stop sharing</button>
-      <div class="faint" style="font-size:12px">Your other devices signed in as ${esc(S.auth?.user?.email || "you")} can watch. Nothing is recorded or saved.</div>
+      <div class="faint" style="font-size:12px">Your other devices signed in as ${esc(S.auth?.user?.email || "you")} can watch. Nothing is recorded or saved.${sh.controllable ? " They can ask to control this PC; you choose Allow or Deny every time." : ""}</div>
     </div>`
     : `<div class="panel pad stack">
       <div class="row"><div class="h3 grow">Go live</div><button class="btn sm ghost" data-act="stRefresh">${st.loading ? `<span class="spinner"></span>` : ic("undo")}Refresh</button></div>
@@ -1733,11 +1745,94 @@ Object.assign(ACT, {
     catch (e) { return toast("Couldn't start sharing: " + e.message, "error"); }
     const v = stream.getVideoTracks()[0];
     if (v) { v.contentHint = q.hint; await v.applyConstraints(size).catch(() => {}); } // scaled down like Discord, so it stays smooth
-    LV.startShare(stream, src.name, ui.st.quality);
+    LV.startShare(stream, src.name, ui.st.quality, { control: true }); // a whole screen, or just that one app
     toast(LV.status === "on" ? "You're live! Your other devices can watch now." : "You're live. Waiting for the connection…");
   },
   stStop: () => { LV?.stopShare(); ui.st.sources = null; toast("Stopped sharing."); },
   stWatch: (el) => LV?.watch(el.dataset.id),
   stUnwatch: () => LV?.stopWatching(),
-  stFull: () => $("#stWatch")?.requestFullscreen?.().catch(() => {}),
+  stFull: () => $("#stWrap")?.requestFullscreen?.().catch(() => {}),
+  // remote control
+  stCtlAsk: () => { if (LV?.askControl()) toast("Asked. The other PC has to press Allow."); },
+  stCtlStop: () => { LV?.input({ k: "release" }); LV?.releaseControl(); },
+  // Lock in: the stream goes full screen and grabs the whole keyboard (Windows key, Alt+Tab, Esc…) so every key goes to the other PC.
+  async stLockIn() {
+    const v = $("#stWatch"); if (!v || LV?.watching?.ctl !== "on") return;
+    try { await $("#stWrap").requestFullscreen(); } catch { return toast("Couldn't go full screen.", "error"); }
+    try { await navigator.keyboard?.lock?.(); } catch { /* keys still go through, just not Windows shortcuts */ }
+    v.focus();
+    toast("Locked in: every key goes to the other PC. Hold Esc for 2 seconds to get out.", "note");
+  },
+  stCtlAllow: () => { if (LV?.answerControl(true)) toast("Allowed. Press Stop or Ctrl+Alt+X to end it at any time.", "note"); },
+  stCtlDeny: () => LV?.answerControl(false),
+  stCtlEnd: () => LV?.stopControl("stopped"),
 });
+
+/* Remote control: the prompt and the "being controlled" bar on the streaming PC (shown on every page). */
+function ctlOverlay() {
+  const c = LV?.control; if (!c) return "";
+  if (c.state === "on") return `<div class="pc-bar st-ctlbar"><span class="dot working"></span><b>Being controlled by ${esc(c.name)}</b><span class="faint">Ctrl+Alt+X stops it</span><button class="btn sm danger" data-act="stCtlEnd">${ic("stop")}Stop</button></div>`;
+  return `<div class="pc-asks"><div class="pc-ask panel"><div class="row" style="gap:10px"><div class="ava" style="width:30px;height:30px;border-radius:9px">${ic("stream")}</div><div class="grow"><b>${esc(c.name)} wants to control this PC</b><div class="faint" style="font-size:12px">From your stream on this account</div></div></div>
+    <div class="faint" style="font-size:12px;margin:8px 0 10px">They'll move your mouse and type on this PC until you press Stop or Ctrl+Alt+X. Only allow it if it's you.</div>
+    <div class="row"><button class="btn sm danger" data-act="stCtlDeny">Deny</button><div class="grow"></div><button class="btn sm primary" data-act="stCtlAllow">Allow</button></div></div></div>`;
+}
+function ctlButtons(L, w) {
+  if (w.ctl === "on") return `<span class="chip ok">You're in control</span><button class="btn sm primary" data-act="stLockIn">${ic("lock")}Lock in</button><button class="btn sm" data-act="stCtlStop">${ic("stop")}Stop control</button>`;
+  if (w.ctl === "asking") return `<span class="chip"><span class="spinner"></span>Waiting for Allow…</span><button class="btn sm ghost" data-act="stCtlStop">Cancel</button>`;
+  return L.canAskControl() ? `<button class="btn sm primary" data-act="stCtlAsk">${ic("bolt")}Ask for control</button>` : "";
+}
+/* Viewer: mouse, wheel and keys on the stream video go to the other PC while you control it. */
+(() => {
+  const on = () => LV?.watching?.ctl === "on";
+  const point = (e) => {
+    const v = $("#stWatch"); if (!v || !v.videoWidth) return null;
+    const r = v.getBoundingClientRect(), k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
+    const cw = v.videoWidth * k, ch = v.videoHeight * k, ox = r.left + (r.width - cw) / 2, oy = r.top + (r.height - ch) / 2;
+    const x = (e.clientX - ox) / cw, y = (e.clientY - oy) / ch;
+    return x < 0 || y < 0 || x > 1 || y > 1 ? null : { x, y };
+  };
+  const BTNS = ["left", "middle", "right"];
+  let pending = null, raf = 0;
+  const isVid = (e) => e.target?.id === "stWatch" && on();
+  document.addEventListener("pointermove", (e) => {
+    if (!isVid(e)) return;
+    pending = point(e);
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pending) LV.input({ k: "move", ...pending }); });
+  });
+  for (const t of ["pointerdown", "pointerup"]) document.addEventListener(t, (e) => {
+    if (!isVid(e)) return;
+    const p = point(e), b = BTNS[e.button]; if (!p || !b) return;
+    e.preventDefault();
+    if (t === "pointerdown") { e.target.focus(); e.target.setPointerCapture?.(e.pointerId); }
+    LV.input({ k: t === "pointerdown" ? "down" : "up", b, ...p });
+  });
+  document.addEventListener("contextmenu", (e) => { if (isVid(e)) e.preventDefault(); });
+  document.addEventListener("wheel", (e) => {
+    if (!isVid(e)) return;
+    const p = point(e); if (!p) return;
+    e.preventDefault();
+    const m = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+    LV.input({ k: "wheel", ...p, dx: e.deltaX * m, dy: e.deltaY * m });
+  }, { passive: false });
+  for (const t of ["keydown", "keyup"]) document.addEventListener(t, (e) => {
+    if (document.activeElement?.id !== "stWatch" || !on()) return;
+    const vk = VStream.vkFor(e.code); if (!vk) return;
+    e.preventDefault(); e.stopPropagation();
+    LV.input({ k: "key", vk, down: t === "keydown" });
+  }, true);
+  document.addEventListener("focusout", (e) => { if (e.target?.id === "stWatch" && on()) LV.input({ k: "release" }); });
+  // Lock in: hold Esc to get out (a quick Esc goes to the other PC). Leaving full screen lets go of the keyboard.
+  let escAt = 0, escTimer = null;
+  document.addEventListener("keydown", (e) => {
+    if (e.code !== "Escape" || document.fullscreenElement?.id !== "stWrap") return;
+    if (!escAt) { escAt = Date.now(); escTimer = setTimeout(() => document.exitFullscreen().catch(() => {}), 2000); }
+  }, true);
+  document.addEventListener("keyup", (e) => { if (e.code === "Escape") { escAt = 0; clearTimeout(escTimer); } }, true);
+  document.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement?.id === "stWrap") return;
+    try { navigator.keyboard?.unlock?.(); } catch { /* */ }
+    if (on()) LV.input({ k: "release" });
+  });
+  // control ended while locked in: come back out
+  setInterval(() => { if (document.fullscreenElement?.id === "stWrap" && !on()) document.exitFullscreen().catch(() => {}); }, 500);
+})();

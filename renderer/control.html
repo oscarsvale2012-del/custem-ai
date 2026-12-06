@@ -1,0 +1,31 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Your PC is being controlled</title>
+<style>
+  /* Shown on every screen while another device controls this PC through Stream. */
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; user-select: none; }
+  .pill { position: fixed; inset: 4px; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; border-radius: 999px; color: #fff;
+    font-size: 13.5px; font-weight: 600; white-space: nowrap; background: linear-gradient(135deg, rgba(220, 38, 38, .96), rgba(239, 68, 68, .96));
+    box-shadow: 0 6px 22px rgba(220, 38, 38, .5), 0 0 0 1px rgba(255, 255, 255, .2) inset; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px #fff; animation: blink 1.2s ease-in-out infinite; flex: none; }
+  @keyframes blink { 50% { opacity: .35 } }
+  .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .key { font-weight: 500; opacity: .85; font-size: 12px; }
+  button { font: inherit; font-weight: 700; color: #b91c1c; background: #fff; border: 0; border-radius: 999px; padding: 7px 16px; cursor: pointer; }
+  button:hover { background: #fee2e2; }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none } }
+</style>
+</head>
+<body>
+  <div class="pill"><span class="dot"></span><span class="txt">Being controlled by <b id="who"></b></span><span class="key" id="k"></span><button id="stop">Stop</button></div>
+  <script>
+    const q = new URLSearchParams(location.search);
+    document.getElementById("who").textContent = q.get("who") || "another device";
+    document.getElementById("k").textContent = q.get("stop") || "";
+    document.getElementById("stop").onclick = () => window.forgeBridge?.host("controlBannerStop");
+  </script>
+</body>
+</html>

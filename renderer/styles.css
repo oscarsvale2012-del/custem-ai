@@ -709,3 +709,8 @@ body:has(.pc-asks) #toasts{right:auto;left:18px}
 .st-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface)}
 .st-note{padding:10px 12px;border-radius:var(--r);border:1px solid rgba(245,143,143,.3);color:var(--bad);font-size:12.5px;line-height:1.6}
 .st-watchp{margin-bottom:16px}
+/* Stream remote control */
+.st-screen.ctl{border-color:rgba(239,68,68,.7);box-shadow:0 0 0 2px rgba(239,68,68,.35)}
+.st-screen.ctl video{cursor:default;outline:none;touch-action:none}
+.st-ctlbar{border-color:rgba(239,68,68,.6)}
+#stWrap:fullscreen{max-height:none;aspect-ratio:auto;border:0;border-radius:0;box-shadow:none}
