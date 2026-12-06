@@ -1902,7 +1902,7 @@ function ctlButtons(L, w) {
    The camera is on only while this page is open. ---------------- */
 let MC = null;
 ui.mc = (() => {
-  const d = { boxes: true, skeleton: true, meters: false, sound: false, volume: 0.3, range: 6, mirror: true, scale: 1, hfov: 68, cam: "" };
+  const d = { boxes: true, skeleton: true, meters: false, sound: false, volume: 0.3, range: 6, vision: "normal", mirror: true, scale: 1, hfov: 68, cam: "" };
   try { return { ...d, ...JSON.parse(lsGet("motionCam") || "{}"), cams: [], info: null }; } catch { return { ...d, cams: [], info: null }; }
 })();
 function mcSave() { const { cams, info, ...keep } = ui.mc; lsSet("motionCam", JSON.stringify(keep)); }
@@ -1938,7 +1938,7 @@ async function mcCams() {
 navigator.mediaDevices?.addEventListener?.("devicechange", () => { if (ui.route === "motioncam") mcCams(); });
 function mcInfoHtml() {
   const i = ui.mc.info; if (!i || MC?.status !== "on") return "";
-  return `<span>Camera</span><b>${i.w}×${i.h}</b><b>${i.fps} fps</b><span>People</span><b>${i.people}</b><span>Moving</span><b>${i.moving}</b>${i.closest != null ? `<span>Closest</span><b style="color:${VMotion.distanceColor(i.closest)}">${VMotion.meters(i.closest)}</b>` : ""}`;
+  return `<span>Camera</span><b>${i.w}×${i.h}</b><b>${i.fps} fps</b><span>People</span><b>${i.people}</b><span>Moving</span><b>${i.moving}</b>${i.boost ? `<span>Light boost</span><b>×${i.boost < 10 ? i.boost.toFixed(1) : Math.round(i.boost)}</b>` : ""}${i.closest != null ? `<span>Closest</span><b style="color:${VMotion.distanceColor(i.closest)}">${VMotion.meters(i.closest)}</b>` : ""}`;
 }
 VIEWS.motioncam = () => {
   const m = ui.mc, st = MC?.status || "starting", sz = MC?.size;
@@ -1958,6 +1958,9 @@ VIEWS.motioncam = () => {
     <div class="stack">
       <div class="panel pad stack">
         <div class="h3">What to show</div>
+        <div class="row"><span class="grow">Vision</span><div class="seg">${[["normal", "Normal"], ["night", "Night"], ["heat", "Heat look"]].map(([k, n]) => `<button class="${m.vision === k ? "on" : ""}" data-act="mcVision" data-v="${k}">${n}</button>`).join("")}</div></div>
+        ${m.vision === "night" ? `<div class="faint" style="font-size:12px;line-height:1.5">Like night-vision goggles: stacks frames to wipe out the grain and boosts the light. Still needs a little light (a screen, a lamp in another room).${MC?.camBoosted ? " Your camera's own exposure is turned up too." : ""}</div>`
+          : m.vision === "heat" ? `<div class="faint" style="font-size:12px;line-height:1.5">Thermal-camera look. A webcam can't see real heat, so colors follow the light, and people glow hot because the AI finds them.</div>` : ""}
         ${tog("boxes", "Motion boxes", "fade 5 s after it stops")}
         ${tog("skeleton", "Skeleton lines", "on people")}
         ${tog("meters", "Meter cam", "red close, green far")}
@@ -1989,6 +1992,7 @@ Object.assign(ACT, {
     render(); toast("Motion Cam is live! Open Stream on your other device (same VYRON account) and press Watch.", "note");
   },
   mcLiveStop() { if (mcIsLive()) LV.stopShare(); MC.liveStream = null; render(); toast("Stopped. Motion Cam isn't live anymore."); },
+  mcVision(el) { ui.mc.vision = el.dataset.v; mcSave(); render(); },
   mcRange(el) { ui.mc.range = Number(el.dataset.d); mcSave(); render(); },
   mcRetry() { MC?.start(ui.mc.cam).then(mcCams); },
   mcFull: () => $("#mcWrap")?.requestFullscreen?.().catch(() => {}),

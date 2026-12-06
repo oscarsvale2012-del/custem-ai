@@ -274,7 +274,55 @@
   /* MediaPipe pose: which points join into the stick figure. */
   const SKELETON = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [27, 29], [28, 30], [29, 31], [30, 32], [15, 19], [16, 20], [9, 10]];
 
-  const api = { FADE_MS, STILL_MS, MotionGrid, toGray, findBlobs, MotionTracker, iou, inside, focalPx, personDistance, groundDistance, personBox, distanceRgb, distanceColor, meters, pitchFor, TONE_LOW, TONE_HIGH, mergeBoxes, snapToPeople, grow, PeopleSmoother, SKELETON, NEAR_M, FAR_M };
+  /* ---------------- night vision ---------------- */
+  /* How real night vision works: goggles collect the little light there is and amplify it thousands of times
+     (an image-intensifier tube, green phosphor screen), often helped by an invisible infrared lamp. Thermal cameras
+     see heat with a special sensor. A normal webcam has neither (and blocks infrared), so this does what software can:
+     - stacks frames over time (like a long-exposure photo): grain averages away, real detail stays,
+       but where something moves, the new picture wins, so moving things don't smear;
+     - stretches the darkest-to-brightest range to the whole screen (light boost, up to MAX_GAIN×) and lifts shadows;
+     - colors it like goggles (green phosphor) or like a thermal camera (black → purple → red → yellow → white). */
+  const MAX_GAIN = 24;
+  function palette(stops) {
+    const lut = new Uint8Array(256 * 3);
+    for (let i = 0; i < 256; i++) {
+      const t = i / 255; let k = 0; while (k < stops.length - 2 && t > stops[k + 1][0]) k++;
+      const [t0, c0] = stops[k], [t1, c1] = stops[k + 1], f = clamp((t - t0) / (t1 - t0 || 1));
+      for (let j = 0; j < 3; j++) lut[i * 3 + j] = Math.round(c0[j] + (c1[j] - c0[j]) * f);
+    }
+    return lut;
+  }
+  const HEAT_LUT = palette([[0, [0, 0, 16]], [0.2, [42, 10, 106]], [0.4, [160, 21, 122]], [0.6, [224, 69, 26]], [0.8, [255, 165, 0]], [0.92, [255, 224, 96]], [1, [255, 255, 255]]]);
+  const NIGHT_LUT = palette([[0, [0, 6, 0]], [0.55, [40, 200, 70]], [0.85, [150, 255, 160]], [1, [235, 255, 235]]]);
+  class NightVision {
+    constructor({ stack = 0.15, gamma = 0.6 } = {}) { this.stack = stack; this.gamma = gamma; this.acc = null; this.lo = 0; this.hi = 255; this.gain = 1; this.noise = 3; }
+    /** rgba: the camera picture (changed in place). mode: "night" or "heat". Returns { gain, light (0..255 average before the boost) }. */
+    process(rgba, n, mode = "night") {
+      if (!this.acc || this.acc.length !== n) { this.acc = new Float32Array(n); for (let i = 0, j = 0; i < n; i++, j += 4) this.acc[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) / 256; }
+      const acc = this.acc, hist = new Uint32Array(256), T = Math.max(10, this.noise * 3);
+      let sum = 0, nsum = 0, nn = 0;
+      for (let i = 0, j = 0; i < n; i++, j += 4) {
+        const L = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) / 256, d = Math.abs(L - acc[i]);
+        acc[i] += (L - acc[i]) * (d > T ? 0.7 : this.stack); // stack still parts, follow moving parts
+        if (d <= T) { nsum += d; nn++; }
+        sum += L; hist[acc[i] | 0]++;
+      }
+      if (nn) this.noise += (nsum / nn - this.noise) * 0.05;
+      const pct = (p) => { let c = 0, lim = n * p; for (let v = 0; v < 256; v++) { c += hist[v]; if (c >= lim) return v; } return 255; };
+      let lo = pct(0.01), hi = pct(0.995);
+      if (hi - lo < 255 / MAX_GAIN) hi = lo + 255 / MAX_GAIN;
+      this.lo += (lo - this.lo) * 0.15; this.hi += (hi - this.hi) * 0.15; // no flicker
+      this.gain = 255 / (this.hi - this.lo);
+      const g = new Uint8Array(256); // brightness → boosted brightness (with shadows lifted)
+      const lut = mode === "heat" ? HEAT_LUT : NIGHT_LUT;
+      for (let v = 0; v < 256; v++) g[v] = Math.round(255 * Math.pow(clamp((v - this.lo) * this.gain / 255), this.gamma));
+      for (let i = 0, j = 0; i < n; i++, j += 4) { const k = g[acc[i] | 0] * 3; rgba[j] = lut[k]; rgba[j + 1] = lut[k + 1]; rgba[j + 2] = lut[k + 2]; }
+      return { gain: this.gain, light: sum / n };
+    }
+    reset() { this.acc = null; }
+  }
+
+  const api = { NightVision, HEAT_LUT, NIGHT_LUT, MAX_GAIN, FADE_MS, STILL_MS, MotionGrid, toGray, findBlobs, MotionTracker, iou, inside, focalPx, personDistance, groundDistance, personBox, distanceRgb, distanceColor, meters, pitchFor, TONE_LOW, TONE_HIGH, mergeBoxes, snapToPeople, grow, PeopleSmoother, SKELETON, NEAR_M, FAR_M };
 
   /* ---------------- the live camera (renderer only) ---------------- */
   if (typeof window !== "undefined" && typeof document !== "undefined") {
@@ -300,7 +348,7 @@
       constructor({ el, opts, onInfo, onChange }) {
         this.el = el; this.opts = opts; this.onInfo = onInfo || (() => {}); this.onChange = onChange || (() => {});
         this.status = "off"; this.error = ""; this.stream = null; this.raf = 0; this.pose = null; this.poseState = "off";
-        this.tracker = new MotionTracker(); this.people = new PeopleSmoother(); this.small = document.createElement("canvas"); this.maskCv = document.createElement("canvas");
+        this.tracker = new MotionTracker(); this.nv = new NightVision(); this.people = new PeopleSmoother(); this.small = document.createElement("canvas"); this.maskCv = document.createElement("canvas");
         this.out = document.createElement("canvas"); this.out.width = 640; this.out.height = 480;
         this.video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, autoplay: true });
         this.tone = null; this.audio = null; this.fps = 0; this.frames = 0; this.fpsAt = 0; this.infoAt = 0; this.closest = null; this.rawNearest = null;
@@ -320,7 +368,7 @@
         if (this.run !== my) { stream.getTracks().forEach((t) => t.stop()); return; }
         this.stream = stream; this.deviceId = stream.getVideoTracks()[0]?.getSettings?.().deviceId || deviceId || "";
         stream.getVideoTracks()[0]?.addEventListener("ended", () => { if (this.stream === stream) this.set("error", "The camera was unplugged or turned off."); });
-        this.grid = null; this.tracker.clear(); this.set("on");
+        this.grid = null; this.tracker.clear(); this.boosted = false; this.camBoosted = false; this.set("on");
         try { this.audio = new AudioContext(); } catch { this.audio = null; }
         if (!this.pose) {
           this.poseState = "loading"; this.onChange();
@@ -354,8 +402,41 @@
       }
       /** A live video of the Motion Cam picture (boxes, skeletons and all) for Stream. */
       live(fps = 30) { return this.out.captureStream(fps); }
+      /** Night / Heat: the boosted picture (on its own canvas) is what everything else sees: motion, skeletons and the screen. */
+      enhance(video, W, H, mode) {
+        const c = this.enh || (this.enh = document.createElement("canvas")), x = c.getContext("2d", { willReadFrequently: true });
+        if (c.width !== W || c.height !== H) { c.width = W; c.height = H; this.nv.reset(); }
+        x.drawImage(video, 0, 0, W, H);
+        const img = x.getImageData(0, 0, W, H);
+        this.nvInfo = this.nv.process(img.data, W * H, mode);
+        x.putImageData(img, 0, 0);
+        return c;
+      }
+      /** Ask the webcam itself for more light (longer exposure / brighter) when the camera allows it; put it back after. */
+      async camBoost(on) {
+        const t = this.stream?.getVideoTracks()[0]; if (!t || !t.getCapabilities) return;
+        if (on === this.boosted) return; this.boosted = on;
+        try {
+          const cap = t.getCapabilities(), set = t.getSettings();
+          if (on) {
+            this.camBefore = {}; const want = {};
+            if (cap.exposureCompensation) { this.camBefore.exposureCompensation = set.exposureCompensation; want.exposureCompensation = cap.exposureCompensation.max; }
+            if (cap.exposureMode?.includes("manual") && cap.exposureTime) { this.camBefore.exposureMode = set.exposureMode; this.camBefore.exposureTime = set.exposureTime; want.exposureMode = "manual"; want.exposureTime = Math.min(cap.exposureTime.max, 667); } // ~1/15 s
+            if (cap.brightness) { this.camBefore.brightness = set.brightness; want.brightness = cap.brightness.min + (cap.brightness.max - cap.brightness.min) * 0.7; }
+            if (Object.keys(want).length) { await t.applyConstraints({ advanced: [want] }); this.camBoosted = true; } else this.camBoosted = false;
+          } else if (this.camBefore) {
+            const back = Object.fromEntries(Object.entries(this.camBefore).filter(([, v]) => v !== undefined));
+            if (Object.keys(back).length) await t.applyConstraints({ advanced: [back] });
+            this.camBoosted = false;
+          }
+        } catch { this.camBoosted = false; }
+        this.onChange();
+      }
       draw(video, canvas, W, H) {
         const o = this.opts(), now = performance.now(), ctx = canvas.getContext("2d");
+        const vision = o.vision === "night" || o.vision === "heat" ? o.vision : "";
+        if (!!vision !== !!this.boosted) this.camBoost(!!vision);
+        if (vision) video = this.enhance(video, W, H, vision); else this.nvInfo = null;
         // 1) people (first, so a moving arm can get a box around the whole person)
         let res = null;
         if (this.pose && (o.skeleton || o.meters || o.sound || o.boxes)) {
@@ -387,6 +468,7 @@
         if (o.meters) { ctx.filter = "grayscale(1) brightness(0.5)"; ctx.drawImage(video, 0, 0, W, H); ctx.filter = "none"; }
         else ctx.drawImage(video, 0, 0, W, H);
         if (o.meters && res?.segmentationMasks?.length) this.heat(ctx, res.segmentationMasks, people, W, H);
+        else if (vision === "heat" && res?.segmentationMasks?.length) this.heat(ctx, res.segmentationMasks, people, W, H, () => [255, 236, 170]); // people glow hot
         ctx.restore();
         res?.segmentationMasks?.forEach((m) => m.close?.());
         const label = (text, x, y, color) => {
@@ -430,16 +512,16 @@
         // 5) numbers
         this.frames++;
         if (now - this.fpsAt >= 1000) { this.fps = Math.round((this.frames * 1000) / (now - this.fpsAt)); this.frames = 0; this.fpsAt = now; }
-        if (now - this.infoAt > 400) { this.infoAt = now; this.onInfo({ fps: this.fps, people: people.length, moving: boxes.filter((b) => b.moving).length, closest: this.closest, w: W, h: H }); }
+        if (now - this.infoAt > 400) { this.infoAt = now; this.onInfo({ fps: this.fps, people: people.length, moving: boxes.filter((b) => b.moving).length, closest: this.closest, w: W, h: H, boost: this.nvInfo ? this.nvInfo.gain : null, camBoost: !!this.camBoosted }); }
       }
       /** Meter cam: people glow in their distance color (red close, green far). */
-      heat(ctx, masks, people, W, H) {
+      heat(ctx, masks, people, W, H, color) {
         const m0 = masks[0], mw = m0.width, mh = m0.height, step = 2, ow = Math.ceil(mw / step), oh = Math.ceil(mh / step);
         if (this.maskCv.width !== ow || this.maskCv.height !== oh) { this.maskCv.width = ow; this.maskCv.height = oh; }
         const mctx = this.maskCv.getContext("2d"), img = mctx.createImageData(ow, oh), px = img.data;
         masks.forEach((m, k) => {
-          const d = people[k]?.d; if (d == null) return;
-          const [r, g, b] = distanceRgb(d), a = m.getAsFloat32Array();
+          const d = people[k]?.d; if (d == null && !color) return;
+          const [r, g, b] = color ? color(people[k]) : distanceRgb(d), a = m.getAsFloat32Array();
           for (let y = 0, j = 0; y < oh; y++) for (let x = 0; x < ow; x++, j += 4) {
             const v = a[y * step * mw + x * step]; if (v < 0.35 || px[j + 3] > v * 200) continue;
             px[j] = r; px[j + 1] = g; px[j + 2] = b; px[j + 3] = v * 200;

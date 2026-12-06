@@ -187,5 +187,41 @@ test("people's meters are smoothed between frames", () => {
   assert.equal(s.update([{ cx: 0.1, cy: 0.1, d: 4 }])[0].d, 4, "someone new isn't mixed with someone else");
 });
 
+/* night vision */
+const dark = (n, base, noise, rnd, spot) => { // a dark grainy picture (rgba), with an optional slightly brighter spot
+  const px = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) { const v = base + (spot && spot(i) ? 6 : 0) + (rnd() - 0.5) * noise; px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = v; px[i * 4 + 3] = 255; }
+  return px;
+};
+const lum = (px, i) => (px[i * 4] * 77 + px[i * 4 + 1] * 150 + px[i * 4 + 2] * 29) / 256;
+
+test("night: a very dark picture is boosted so you can see it", () => {
+  let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const nv = new M.NightVision(), n = 40 * 30, spot = (i) => i % 40 < 20;
+  let px, r; for (let k = 0; k < 20; k++) { px = dark(n, 8, 4, rnd, spot); r = nv.process(px, n, "night"); }
+  assert(r.gain > 5 && r.gain <= M.MAX_GAIN + 0.01, "gain " + r.gain); assert(r.light < 15);
+  let a = 0, b = 0; for (let i = 0; i < n; i++) (spot(i) ? (a += lum(px, i)) : (b += lum(px, i)));
+  assert(a / (n / 2) - b / (n / 2) > 60, "the slightly brighter half now clearly stands out: " + Math.round(a / (n / 2)) + " vs " + Math.round(b / (n / 2)));
+  assert(px[1] >= px[0] && px[1] >= px[2], "green like goggles");
+});
+
+test("night: stacking frames wipes out the grain", () => {
+  let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const n = 40 * 30, spread = (px) => { let m = 0, v = 0; for (let i = 0; i < n; i++) m += lum(px, i); m /= n; for (let i = 0; i < n; i++) v += (lum(px, i) - m) ** 2; return Math.sqrt(v / n); };
+  const nv1 = new M.NightVision({ stack: 1 }), nv2 = new M.NightVision();
+  let p1, p2;
+  for (let k = 0; k < 30; k++) { seed = 5 + k; p1 = dark(n, 60, 16, rnd); nv1.process(p1, n, "night"); seed = 5 + k; p2 = dark(n, 60, 16, rnd); nv2.process(p2, n, "night"); }
+  const s1 = spread(p1), s2 = spread(p2);
+  assert(s2 < s1 * 0.6, "grain " + s2.toFixed(1) + " vs " + s1.toFixed(1));
+});
+
+test("heat look: black → purple → red → yellow → white", () => {
+  const L = M.HEAT_LUT, c = (v) => [L[v * 3], L[v * 3 + 1], L[v * 3 + 2]];
+  assert(c(0).every((x) => x < 20)); assert.deepEqual(c(255), [255, 255, 255]);
+  const sum = (v) => c(v).reduce((a, b) => a + b, 0);
+  for (let v = 10; v < 256; v += 10) assert(sum(v) >= sum(v - 10) - 30, "gets brighter at " + v);
+  const [r, g, b] = c(Math.round(0.2 * 255)); assert(b > g && r > g, "purple low");
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
