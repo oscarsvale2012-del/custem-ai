@@ -1786,7 +1786,7 @@ Object.assign(ACT, {
     try { await $("#stWrap").requestFullscreen(); } catch { return toast("Couldn't go full screen.", "error"); }
     try { await navigator.keyboard?.lock?.(); } catch { /* keys still go through, just not Windows shortcuts */ }
     v.focus();
-    toast("Locked in: every key goes to the other PC. Hold Esc for 2 seconds to get out.", "note");
+    toast("Locked in: every key goes to the other PC. To get out, hold Alt+Tab for 1 second (or hold Esc for 2).", "note");
   },
   stCtlAllow: () => { if (LV?.answerControl(true)) toast("Allowed. Press Stop or Ctrl+Alt+X to end it at any time.", "note"); },
   stCtlDeny: () => LV?.answerControl(false),
@@ -1846,13 +1846,26 @@ function ctlButtons(L, w) {
     LV.input({ k: "key", vk, down: t === "keydown" });
   }, true);
   document.addEventListener("focusout", (e) => { if (e.target?.id === "stWatch" && on()) LV.input({ k: "release" }); });
-  // Lock in: hold Esc to get out (a quick Esc goes to the other PC). Leaving full screen lets go of the keyboard.
-  let escAt = 0, escTimer = null;
+  // Lock in: hold Esc (2 s) or hold Alt+Tab (1 s) to get out; a quick Esc or Alt+Tab still goes to the other PC.
+  // Leaving full screen lets go of the keyboard.
+  const down = new Set(); let outTimer = null, outBy = "";
+  const leave = () => { LV?.input({ k: "release" }); document.exitFullscreen().catch(() => {}); };
+  const arm = (by, ms) => { if (outBy === by) return; clearTimeout(outTimer); outBy = by; outTimer = setTimeout(() => { outBy = ""; leave(); }, ms); };
+  const disarm = () => { clearTimeout(outTimer); outBy = ""; };
   document.addEventListener("keydown", (e) => {
-    if (e.code !== "Escape" || document.fullscreenElement?.id !== "stWrap") return;
-    if (!escAt) { escAt = Date.now(); escTimer = setTimeout(() => document.exitFullscreen().catch(() => {}), 2000); }
+    if (document.fullscreenElement?.id !== "stWrap") { down.clear(); return; }
+    down.add(e.code);
+    const alt = down.has("AltLeft") || down.has("AltRight");
+    if (alt && down.has("Tab")) arm("alttab", 1000);
+    else if (e.code === "Escape") arm("esc", 2000);
   }, true);
-  document.addEventListener("keyup", (e) => { if (e.code === "Escape") { escAt = 0; clearTimeout(escTimer); } }, true);
+  document.addEventListener("keyup", (e) => {
+    down.delete(e.code);
+    const alt = down.has("AltLeft") || down.has("AltRight");
+    if (outBy === "alttab" && !(alt && down.has("Tab"))) disarm();
+    if (outBy === "esc" && e.code === "Escape") disarm();
+  }, true);
+  window.addEventListener("blur", () => { down.clear(); disarm(); });
   document.addEventListener("fullscreenchange", () => {
     if (document.fullscreenElement?.id === "stWrap") return;
     try { navigator.keyboard?.unlock?.(); } catch { /* */ }
