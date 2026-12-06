@@ -2,7 +2,7 @@
    - motion boxes (anything that moves gets a box; when it stops, the box fades out over 5 seconds),
    - skeleton lines on people (MediaPipe Pose, shipped inside VYRON in renderer/vendor/mediapipe, runs on this PC),
    - Meter cam: about how far people/things are (red = close, green = far),
-   - a proximity beep that gets higher and faster the closer something comes.
+   - a proximity tone that plays the whole time and goes higher the closer something comes (6 octaves, up to 10 m).
    Everything runs locally. Nothing is recorded, saved or uploaded. The camera is only on while the page is open.
    One webcam can't really measure distance, so meters are an estimate from how big a person looks
    (shoulders, hips, body, head) or, for other things, from where they touch the floor.
@@ -15,24 +15,83 @@
 
   /* ---------------- motion: changed pixels → blobs → boxes ---------------- */
 
-  /** Background model on a small gray picture: each frame gives a mask of pixels that differ from the background.
-      The background slowly follows the picture, so things that stop moving melt into it after a second or so. */
-  class MotionGrid {
-    constructor(w, h, { threshold = 26, follow = 0.12 } = {}) {
-      this.w = w; this.h = h; this.threshold = threshold; this.follow = follow;
-      this.bg = null; this.mask = new Uint8Array(w * h);
+  /** Grow a w*h mask by r pixels (separable box dilation). */
+  function grow(mask, w, h, r) {
+    const row = new Uint8Array(w * h), out = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      let run = -1e9;
+      for (let x = 0; x < w; x++) { if (mask[y * w + x]) run = x; if (x - run <= r) row[y * w + x] = 1; }
+      run = 1e9;
+      for (let x = w - 1; x >= 0; x--) { if (mask[y * w + x]) run = x; if (run - x <= r) row[y * w + x] = 1; }
     }
-    /** gray: Uint8Array/Float32Array of w*h brightness values. Returns { mask, changed (0..1), light (true = whole picture changed) }. */
-    update(gray) {
-      const n = this.w * this.h, m = this.mask;
-      if (!this.bg) { this.bg = Float32Array.from(gray); m.fill(0); return { mask: m, changed: 0, light: false }; }
+    for (let x = 0; x < w; x++) {
+      let run = -1e9;
+      for (let y = 0; y < h; y++) { if (row[y * w + x]) run = y; if (y - run <= r) out[y * w + x] = 1; }
+      run = 1e9;
+      for (let y = h - 1; y >= 0; y--) { if (row[y * w + x]) run = y; if (run - y <= r) out[y * w + x] = 1; }
+    }
+    return out;
+  }
+  /** Drop "on" pixels with fewer than 2 "on" neighbours (random noise specks), in place. */
+  function despeckle(m, w, h) {
+    const keep = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; if (!m[i]) continue;
       let c = 0;
-      for (let i = 0; i < n; i++) { const on = Math.abs(gray[i] - this.bg[i]) > this.threshold; m[i] = on ? 1 : 0; c += m[i]; }
-      const changed = c / n, light = changed > 0.55; // lights on/off or the camera re-exposing: not motion
-      const a = light ? 0.6 : this.follow;
-      for (let i = 0; i < n; i++) this.bg[i] += (gray[i] - this.bg[i]) * a;
-      if (light) m.fill(0);
-      return { mask: m, changed, light };
+      for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) for (let k = Math.max(0, x - 1); k <= Math.min(w - 1, x + 1); k++) c += m[j * w + k];
+      keep[i] = c >= 3 ? 1 : 0; // itself + 2 neighbours
+    }
+    m.set(keep);
+  }
+  /** 3×3 blur: camera noise (single flickering pixels) stops looking like motion. */
+  function blur3(g, w, h) {
+    const o = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let s = 0, n = 0;
+      for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i++) { s += g[j * w + i]; n++; }
+      o[y * w + x] = s / n;
+    }
+    return o;
+  }
+
+  /** Finds what moves on a small gray picture. Two checks together:
+      - "changed since a moment ago" (frame to frame) says something IS moving right now,
+      - "different from the background" fills in the whole moving thing, not just its edges.
+      So a moving thing gets one solid shape, and a thing that stops stops counting at once.
+      The noise level is measured all the time, so a grainy (dark room) camera doesn't see motion everywhere,
+      and the whole picture getting brighter/darker (camera re-exposing, lights) is cancelled out. */
+  class MotionGrid {
+    constructor(w, h, { minThreshold = 12, follow = 0.05, fill = 4 } = {}) {
+      this.w = w; this.h = h; this.minThreshold = minThreshold; this.follow = follow; this.fill = fill;
+      this.bg = null; this.prev = []; this.noise = 4; this.mask = new Uint8Array(w * h);
+    }
+    get threshold() { return Math.max(this.minThreshold, this.noise * 3.5); }
+    /** gray: w*h brightness values. Returns { mask, changed (0..1), light (true = whole picture changed) }. */
+    update(gray) {
+      const { w, h } = this, n = w * h, m = this.mask, g = blur3(gray, w, h);
+      if (!this.bg) { this.bg = Float32Array.from(g); this.prev = [g]; m.fill(0); return { mask: m, changed: 0, light: false }; }
+      const mean = (a) => { let s = 0; for (let i = 0; i < n; i++) s += a[i]; return s / n; };
+      const gm = mean(g), old = this.prev[0], shiftF = gm - mean(old), shiftB = gm - mean(this.bg);
+      const T = this.threshold, fd = new Uint8Array(n);
+      let quiet = 0, quietN = 0, fc = 0;
+      for (let i = 0; i < n; i++) {
+        const d = Math.abs(g[i] - old[i] - shiftF);
+        if (d > T) { fd[i] = 1; fc++; } else { quiet += d; quietN++; }
+      }
+      if (quietN) this.noise += (quiet / quietN - this.noise) * 0.05; // how grainy the camera is
+      const light = fc / n > 0.5; // the whole picture changed: lights, or the camera moved
+      despeckle(fd, w, h); // single flickering pixels aren't things
+      const near = grow(fd, w, h, this.fill);
+      let c = 0;
+      for (let i = 0; i < n; i++) {
+        const bd = Math.abs(g[i] - this.bg[i] - shiftB) > T;
+        m[i] = !light && (fd[i] || (bd && near[i])) ? 1 : 0; c += m[i];
+        // the background learns the picture, but much slower where something is moving
+        this.bg[i] += (g[i] - shiftB - this.bg[i]) * (light ? 0.5 : m[i] ? this.follow * 0.1 : this.follow);
+      }
+      if (light) for (let i = 0; i < n; i++) this.bg[i] = g[i];
+      this.prev.push(g); if (this.prev.length > 2) this.prev.shift(); // compare with 2 frames back: slow things show up too
+      return { mask: m, changed: c / n, light };
     }
   }
   /** RGBA pixels → gray (0..255). */
@@ -45,20 +104,7 @@
   /** Connected groups of "on" pixels in a w*h mask → boxes { x, y, w, h, area } (in mask pixels).
       gap: pixels this close count as one thing (a moving arm with a few still pixels inside is still one blob). */
   function findBlobs(mask, w, h, { gap = 2, minArea = 6 } = {}) {
-    // grow the mask by `gap` so nearby bits join (separable box dilation)
-    const row = new Uint8Array(w * h), grown = new Uint8Array(w * h);
-    for (let y = 0; y < h; y++) {
-      let run = -1e9;
-      for (let x = 0; x < w; x++) { if (mask[y * w + x]) run = x; if (x - run <= gap) row[y * w + x] = 1; }
-      run = 1e9;
-      for (let x = w - 1; x >= 0; x--) { if (mask[y * w + x]) run = x; if (run - x <= gap) row[y * w + x] = 1; }
-    }
-    for (let x = 0; x < w; x++) {
-      let run = -1e9;
-      for (let y = 0; y < h; y++) { if (row[y * w + x]) run = y; if (y - run <= gap) grown[y * w + x] = 1; }
-      run = 1e9;
-      for (let y = h - 1; y >= 0; y--) { if (row[y * w + x]) run = y; if (run - y <= gap) grown[y * w + x] = 1; }
-    }
+    const grown = grow(mask, w, h, gap);
     const seen = new Uint8Array(w * h), out = [], stack = [];
     for (let s = 0; s < w * h; s++) {
       if (!grown[s] || seen[s]) continue;
@@ -93,9 +139,32 @@
   const lerpBox = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, w: a.w + (b.w - a.w) * k, h: a.h + (b.h - a.h) * k });
   const union = (a, b) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; };
 
+  /** Boxes that touch or almost touch (margin, same units) become one box: one thing, one box. */
+  function mergeBoxes(boxes, margin = 0) {
+    const out = boxes.map((b) => ({ x: b.x, y: b.y, w: b.w, h: b.h }));
+    for (let again = true; again;) {
+      again = false;
+      for (let i = 0; i < out.length && !again; i++) for (let j = i + 1; j < out.length; j++) {
+        const a = out[i], b = out[j];
+        if (a.x - margin <= b.x + b.w && b.x - margin <= a.x + a.w && a.y - margin <= b.y + b.h && b.y - margin <= a.y + a.h) { out[i] = union(a, b); out.splice(j, 1); again = true; break; }
+      }
+    }
+    return out;
+  }
+  /** A moving bit on a person (an arm, a head) → the box goes around the whole person. pad: extra room (share of size). */
+  function snapToPeople(boxes, people, pad = 0.08) {
+    const out = [], hit = new Set();
+    for (const b of boxes) {
+      const k = people.findIndex((p) => p && inside(b, p) > 0.5);
+      if (k < 0) out.push(b); else hit.add(k);
+    }
+    for (const k of hit) { const p = people[k], dx = p.w * pad, dy = p.h * pad; out.push({ x: p.x - dx, y: p.y - dy, w: p.w + 2 * dx, h: p.h + 2 * dy, person: k }); }
+    return out;
+  }
+
   /** Keeps a box on each moving thing across frames. Moving → full box; stopped → it fades out over fadeMs and goes away. */
   class MotionTracker {
-    constructor({ fadeMs = FADE_MS, stillMs = STILL_MS, smooth = 0.6 } = {}) { this.fadeMs = fadeMs; this.stillMs = stillMs; this.smooth = smooth; this.tracks = []; this.n = 0; }
+    constructor({ fadeMs = FADE_MS, stillMs = STILL_MS, smooth = 0.6, minHits = 2 } = {}) { this.fadeMs = fadeMs; this.stillMs = stillMs; this.smooth = smooth; this.minHits = minHits; this.tracks = []; this.n = 0; }
     alpha(t, now) { const still = now - t.last - this.stillMs; return still <= 0 ? 1 : clamp(1 - still / this.fadeMs); }
     /** boxes: this frame's moving blobs (any units). Returns the boxes to draw: [{ id, box, alpha, moving }]. */
     update(boxes, now) {
@@ -116,10 +185,10 @@
         if (a.dead || b.dead || iou(a.box, b.box) < 0.45) continue;
         a.box = union(a.box, b.box); a.last = Math.max(a.last, b.last); a.hits += b.hits; b.dead = true;
       }
-      this.tracks = this.tracks.filter((t) => !t.dead && this.alpha(t, now) > 0);
+      this.tracks = this.tracks.filter((t) => !t.dead && this.alpha(t, now) > 0 && (t.hits >= this.minHits || now - t.last < 400));
       return this.visible(now);
     }
-    visible(now) { return this.tracks.map((t) => ({ id: t.id, box: t.box, alpha: this.alpha(t, now), moving: now - t.last <= this.stillMs })).filter((x) => x.alpha > 0); }
+    visible(now) { return this.tracks.filter((t) => t.hits >= this.minHits).map((t) => ({ id: t.id, box: t.box, alpha: this.alpha(t, now), moving: now - t.last <= this.stillMs })).filter((x) => x.alpha > 0); }
     clear() { this.tracks = []; }
   }
 
@@ -178,11 +247,14 @@
   /** "about 2.3 m" — never pretends to be exact. */
   const meters = (d) => (d == null ? "" : d < 10 ? `about ${d.toFixed(1)} m` : `about ${Math.round(d)} m`);
 
-  /** Proximity beep: nothing past maxM; closer → higher pitch and faster beeps. */
-  function beepFor(d, maxM = 2) {
-    if (d == null || !(d <= maxM)) return null;
-    const t = clamp((d - 0.3) / Math.max(0.1, maxM - 0.3)); // 0 = right in front, 1 = at the edge
-    return { freq: Math.round(2800 - 1700 * t), every: Math.round(90 + 810 * t) };
+  /** Proximity tone (plays the whole time): the closer something is, the higher it goes.
+      Very wide: from a deep hum (low Hz) when nothing is near to a high whistle (high Hz) right in front.
+      Musical (log) steps, so every meter closer sounds like the same jump up. Nothing within range = the low hum. */
+  const TONE_LOW = 55, TONE_HIGH = 3520; // 6 octaves (A1 → A7)
+  function pitchFor(d, rangeM = 6, low = TONE_LOW, high = TONE_HIGH) {
+    if (d == null || !(d < rangeM)) return low;
+    const t = clamp((d - 0.2) / Math.max(0.1, rangeM - 0.2)); // 0 = right in front, 1 = at the edge of the range
+    return high * Math.pow(low / high, t);
   }
 
   /** Same people from frame to frame: smooths their meters (keeps the number from jumping around). */
@@ -202,7 +274,7 @@
   /* MediaPipe pose: which points join into the stick figure. */
   const SKELETON = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28], [27, 31], [28, 32], [27, 29], [28, 30], [29, 31], [30, 32], [15, 19], [16, 20], [9, 10]];
 
-  const api = { FADE_MS, STILL_MS, MotionGrid, toGray, findBlobs, MotionTracker, iou, inside, focalPx, personDistance, groundDistance, personBox, distanceRgb, distanceColor, meters, beepFor, PeopleSmoother, SKELETON, NEAR_M, FAR_M };
+  const api = { FADE_MS, STILL_MS, MotionGrid, toGray, findBlobs, MotionTracker, iou, inside, focalPx, personDistance, groundDistance, personBox, distanceRgb, distanceColor, meters, pitchFor, TONE_LOW, TONE_HIGH, mergeBoxes, snapToPeople, grow, PeopleSmoother, SKELETON, NEAR_M, FAR_M };
 
   /* ---------------- the live camera (renderer only) ---------------- */
   if (typeof window !== "undefined" && typeof document !== "undefined") {
@@ -221,14 +293,17 @@
       return poseP;
     }
 
-    const GW = 160; // motion is found on a 160-pixel-wide copy of the picture (fast, and ignores tiny noise)
+    const GW = 192; // motion is found on a 192-pixel-wide copy of the picture (fast, and ignores tiny noise)
     class Cam {
-      /** el(): { video, canvas } currently on the page. opts(): the toggles. onInfo(info) a few times a second; onChange() when status changes. */
+      /** The camera picture is drawn on the Cam's own canvas (this.out), so it can also go live on Stream (live()) and keeps
+          running while live even on another page. el(): { canvas } on the page (a copy of this.out), or nothing. opts(): the toggles. onInfo(info) a few times a second; onChange() when status changes. */
       constructor({ el, opts, onInfo, onChange }) {
         this.el = el; this.opts = opts; this.onInfo = onInfo || (() => {}); this.onChange = onChange || (() => {});
         this.status = "off"; this.error = ""; this.stream = null; this.raf = 0; this.pose = null; this.poseState = "off";
         this.tracker = new MotionTracker(); this.people = new PeopleSmoother(); this.small = document.createElement("canvas"); this.maskCv = document.createElement("canvas");
-        this.lastBeep = 0; this.audio = null; this.fps = 0; this.frames = 0; this.fpsAt = 0; this.infoAt = 0; this.closest = null; this.rawNearest = null;
+        this.out = document.createElement("canvas"); this.out.width = 640; this.out.height = 480;
+        this.video = Object.assign(document.createElement("video"), { muted: true, playsInline: true, autoplay: true });
+        this.tone = null; this.audio = null; this.fps = 0; this.frames = 0; this.fpsAt = 0; this.infoAt = 0; this.closest = null; this.rawNearest = null;
       }
       set(status, error = "") { this.status = status; this.error = error; this.onChange(); }
       async start(deviceId) {
@@ -251,37 +326,39 @@
           this.poseState = "loading"; this.onChange();
           loadPose().then((p) => { this.pose = p; this.poseState = "on"; this.onChange(); }).catch((e) => { this.poseState = "error"; this.poseError = e.message; this.onChange(); });
         }
-        const loop = () => { if (this.run !== my) return; this.raf = requestAnimationFrame(loop); try { this.frame(); } catch (e) { console.warn("motion cam frame", e); } };
+        this.video.srcObject = stream; this.video.play().catch(() => {});
+        // animation frames pause while the window is hidden; then a timer keeps it going (needed while live)
+        const loop = () => { if (this.run !== my) return; this.raf = document.hidden ? -setTimeout(loop, 33) : requestAnimationFrame(loop); try { this.frame(); } catch (e) { console.warn("motion cam frame", e); } };
         loop();
       }
       /** Camera off: nothing keeps running and the camera light goes out. */
       stop(quiet) {
-        this.run = null; cancelAnimationFrame(this.raf); this.raf = 0;
+        this.run = null; if (this.raf < 0) clearTimeout(-this.raf); else cancelAnimationFrame(this.raf); this.raf = 0;
         if (this.stream) { this.stream.getTracks().forEach((t) => t.stop()); this.stream = null; }
-        const { video } = this.el() || {}; if (video && video.srcObject) video.srcObject = null;
+        this.video.srcObject = null;
+        this.toneOff();
         if (this.audio) { this.audio.close().catch(() => {}); this.audio = null; }
         this.tracker.clear(); this.closest = null;
         if (!quiet) this.set("off");
       }
       frame() {
-        const { video, canvas } = this.el() || {};
-        if (!video || !canvas) return;
-        if (video.srcObject !== this.stream) { video.srcObject = this.stream; video.play?.().catch(() => {}); }
+        const video = this.video, page = (this.el() || {}).canvas, canvas = this.out;
         const W = video.videoWidth, H = video.videoHeight;
         if (!W || !H || video.readyState < 2) return;
         if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; this.size = { w: W, h: H }; this.onChange(); }
+        if (video.currentTime === this.lastT) return; // no new camera picture yet (the screen refreshes faster than the camera)
+        this.lastT = video.currentTime;
+        try { this.draw(video, canvas, W, H); } finally {
+          if (page) { if (page.width !== W || page.height !== H) { page.width = W; page.height = H; } page.getContext("2d").drawImage(canvas, 0, 0); }
+        }
+      }
+      /** A live video of the Motion Cam picture (boxes, skeletons and all) for Stream. */
+      live(fps = 30) { return this.out.captureStream(fps); }
+      draw(video, canvas, W, H) {
         const o = this.opts(), now = performance.now(), ctx = canvas.getContext("2d");
-        // 1) motion
-        const gh = Math.round((GW * H) / W), sc = W / GW;
-        if (!this.grid || this.grid.h !== gh) { this.grid = new MotionGrid(GW, gh); this.small.width = GW; this.small.height = gh; }
-        const sctx = this.small.getContext("2d", { willReadFrequently: true });
-        sctx.drawImage(video, 0, 0, GW, gh);
-        const g = this.grid.update(toGray(sctx.getImageData(0, 0, GW, gh).data, GW * gh));
-        const blobs = findBlobs(g.mask, GW, gh, { gap: 2, minArea: 8 }).map((b) => ({ x: b.x * sc, y: b.y * sc, w: b.w * sc, h: b.h * sc }));
-        const boxes = this.tracker.update(blobs, now);
-        // 2) people
+        // 1) people (first, so a moving arm can get a box around the whole person)
         let res = null;
-        if (this.pose && (o.skeleton || o.meters || o.sound)) {
+        if (this.pose && (o.skeleton || o.meters || o.sound || o.boxes)) {
           try { res = this.pose.detectForVideo(video, now); } catch (e) { console.warn("pose", e); }
         }
         const lms = res?.landmarks || [];
@@ -290,6 +367,14 @@
           const box = personBox(lm, W, H);
           return { lm, box, raw, d: raw == null ? null : raw * (o.scale || 1), cx: box ? (box.x + box.w / 2) / W : 0, cy: box ? (box.y + box.h / 2) / H : 0 };
         }));
+        // 2) motion
+        const gh = Math.round((GW * H) / W), sc = W / GW;
+        if (!this.grid || this.grid.h !== gh) { this.grid = new MotionGrid(GW, gh); this.small.width = GW; this.small.height = gh; }
+        const sctx = this.small.getContext("2d", { willReadFrequently: true });
+        sctx.drawImage(video, 0, 0, GW, gh);
+        const g = this.grid.update(toGray(sctx.getImageData(0, 0, GW, gh).data, GW * gh));
+        const blobs = mergeBoxes(findBlobs(g.mask, GW, gh, { gap: 3, minArea: 10 }), 3).map((b) => ({ x: b.x * sc, y: b.y * sc, w: b.w * sc, h: b.h * sc }));
+        const boxes = this.tracker.update(snapToPeople(blobs, people.map((p) => p.box)), now);
         // meters for boxes: a person's, or from the floor
         for (const b of boxes) {
           const p = people.find((x) => x.box && inside(b.box, x.box) > 0.3);
@@ -337,12 +422,11 @@
           }
           if (o.meters && p.d != null && p.box) label(meters(p.d), o.mirror ? W - p.box.x - p.box.w : p.box.x, p.box.y - 6, c);
         }
-        // 4) beep
+        // 4) proximity tone: plays the whole time, higher the closer the closest thing is
         const ds = people.map((p) => p.d).concat(boxes.filter((b) => b.moving).map((b) => b.d)).filter((d) => d != null);
         this.closest = ds.length ? Math.min(...ds) : null;
         const nearest = people.filter((p) => p.raw != null).sort((a, b) => a.raw - b.raw)[0]; this.rawNearest = nearest ? nearest.raw : null;
-        const beep = o.sound ? beepFor(this.closest, o.beepFrom) : null;
-        if (beep && this.audio && now - this.lastBeep >= beep.every) { this.lastBeep = now; this.beep(beep.freq, o.volume); }
+        if (o.sound) this.toneSet(pitchFor(this.closest, o.range), o.volume, this.closest != null && this.closest < o.range); else this.toneOff();
         // 5) numbers
         this.frames++;
         if (now - this.fpsAt >= 1000) { this.fps = Math.round((this.frames * 1000) / (now - this.fpsAt)); this.frames = 0; this.fpsAt = now; }
@@ -364,13 +448,25 @@
         mctx.putImageData(img, 0, 0);
         ctx.imageSmoothingEnabled = true; ctx.drawImage(this.maskCv, 0, 0, W, H);
       }
-      beep(freq, volume = 0.3) {
-        const a = this.audio; if (!a || volume <= 0) return;
+      /** The looping tone: one oscillator that never stops while sound is on; its pitch glides to the new distance. */
+      toneSet(freq, volume = 0.3, near = true) {
+        const a = this.audio; if (!a) return;
         if (a.state === "suspended") a.resume().catch(() => {});
-        const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
-        o.type = "sine"; o.frequency.value = freq;
-        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume * 0.35), t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
-        o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.08);
+        if (!this.tone) {
+          const osc = a.createOscillator(), gain = a.createGain();
+          osc.type = "sine"; osc.frequency.value = freq; gain.gain.value = 0;
+          osc.connect(gain).connect(a.destination); osc.start();
+          this.tone = { osc, gain };
+        }
+        const t = a.currentTime;
+        this.tone.osc.frequency.setTargetAtTime(freq, t, 0.06);
+        this.tone.gain.gain.setTargetAtTime(Math.max(0, volume) * (near ? 0.3 : 0.12), t, 0.08); // softer hum when nothing is near
+      }
+      toneOff() {
+        if (!this.tone || !this.audio) { this.tone = null; return; }
+        const { osc, gain } = this.tone, t = this.audio.currentTime;
+        gain.gain.setTargetAtTime(0, t, 0.03); try { osc.stop(t + 0.2); } catch { /* */ }
+        this.tone = null;
       }
     }
     api.Cam = Cam; api.loadPose = loadPose;

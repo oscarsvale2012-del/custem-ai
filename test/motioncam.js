@@ -21,7 +21,25 @@ test("a still picture has no motion; a square that appears is one blob", () => {
   grid.update(frame([])); assert.equal(M.findBlobs(grid.update(frame([])).mask, W, H).length, 0);
   const blobs = M.findBlobs(grid.update(frame([[10, 5, 6, 8]])).mask, W, H);
   assert.equal(blobs.length, 1);
-  assert.deepEqual([blobs[0].x, blobs[0].y, blobs[0].w, blobs[0].h], [10, 5, 6, 8]);
+  const b = blobs[0];
+  assert(Math.abs(b.x - 10) <= 1 && Math.abs(b.y - 5) <= 1 && Math.abs(b.w - 6) <= 2 && Math.abs(b.h - 8) <= 2, JSON.stringify(b));
+});
+
+test("grainy camera noise everywhere is not motion, but a real thing in the noise is", () => {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const noisy = (rects) => { const g = frame(rects); for (let i = 0; i < g.length; i++) g[i] = Math.max(0, Math.min(255, g[i] + (rnd() - 0.5) * 30)); return g; };
+  const grid = new M.MotionGrid(W, H);
+  let n = 0; for (let i = 0; i < 40; i++) n += M.findBlobs(grid.update(noisy([])).mask, W, H, { minArea: 6 }).length;
+  assert(n <= 2, `noise made ${n} blobs`);
+  const b = M.findBlobs(grid.update(noisy([[15, 10, 8, 8]])).mask, W, H, { minArea: 6 });
+  assert.equal(b.length, 1);
+});
+
+test("a slow thing is still found, and the whole moving thing is filled in", () => {
+  const grid = new M.MotionGrid(W, H); grid.update(frame([])); grid.update(frame([]));
+  let r; for (let x = 5; x < 12; x++) r = grid.update(frame([[x, 8, 10, 10]]));
+  const b = M.findBlobs(r.mask, W, H);
+  assert.equal(b.length, 1); assert(b[0].w >= 8 && b[0].h >= 9, JSON.stringify(b[0]));
 });
 
 test("two things far apart are two blobs, a thing with a gap is one", () => {
@@ -39,16 +57,18 @@ test("tiny specks (camera noise) are ignored", () => {
   assert.equal(M.findBlobs(mask, W, H, { minArea: 6 }).length, 0);
 });
 
-test("lights turning on (the whole picture changes) isn't motion", () => {
-  const grid = new M.MotionGrid(W, H); grid.update(frame([]));
-  const r = grid.update(frame([], 180));
-  assert(r.light); assert.equal(M.findBlobs(r.mask, W, H).length, 0);
+test("lights turning on / the camera re-exposing (the whole picture changes) isn't motion", () => {
+  const grid = new M.MotionGrid(W, H); grid.update(frame([])); grid.update(frame([]));
+  assert.equal(M.findBlobs(grid.update(frame([], 180)).mask, W, H).length, 0, "brighter");
+  const mixed = frame([]); for (let i = 0; i < mixed.length; i++) mixed[i] = i % 3 ? 220 : 10; // everything changes differently
+  assert.equal(M.findBlobs(grid.update(mixed).mask, W, H).length, 0, "everything at once");
 });
 
-test("a thing that stops melts into the background", () => {
-  const grid = new M.MotionGrid(W, H); grid.update(frame([]));
-  let n = 0; for (let i = 0; i < 60; i++) n = M.findBlobs(grid.update(frame([[10, 5, 6, 8]])).mask, W, H).length;
-  assert.equal(n, 0);
+test("a thing that stops stops counting as moving right away", () => {
+  const grid = new M.MotionGrid(W, H); grid.update(frame([])); grid.update(frame([]));
+  for (let x = 5; x < 10; x++) grid.update(frame([[x, 5, 6, 8]]));
+  const n = [0, 1, 2].map(() => M.findBlobs(grid.update(frame([[9, 5, 6, 8]])).mask, W, H).length);
+  assert.equal(n[2], 0, "still after 3 frames: " + n);
 });
 
 test("a moving thing keeps the same box while it moves", () => {
@@ -61,7 +81,7 @@ test("a moving thing keeps the same box while it moves", () => {
 
 test("when it stops, the box fades out over 5 seconds and then goes away", () => {
   const t = new M.MotionTracker();
-  t.update([{ x: 10, y: 10, w: 50, h: 50 }], 0);
+  t.update([{ x: 10, y: 10, w: 50, h: 50 }], -33); t.update([{ x: 10, y: 10, w: 50, h: 50 }], 0);
   const at = (ms) => t.update([], ms)[0];
   assert.equal(at(200).alpha, 1, "still counts as moving for a moment");
   assert.equal(at(300).moving, false);
@@ -73,7 +93,7 @@ test("when it stops, the box fades out over 5 seconds and then goes away", () =>
 
 test("if it moves again while fading, the box comes back", () => {
   const t = new M.MotionTracker();
-  t.update([{ x: 10, y: 10, w: 50, h: 50 }], 0);
+  t.update([{ x: 10, y: 10, w: 50, h: 50 }], -33); t.update([{ x: 10, y: 10, w: 50, h: 50 }], 0);
   assert(t.update([], 3000)[0].alpha < 1);
   const out = t.update([{ x: 14, y: 10, w: 50, h: 50 }], 3100);
   assert.equal(out.length, 1); assert.equal(out[0].id, 1); assert.equal(out[0].alpha, 1);
@@ -81,13 +101,31 @@ test("if it moves again while fading, the box comes back", () => {
 
 test("two things get two boxes; boxes that grow into each other become one", () => {
   const t = new M.MotionTracker();
+  t.update([{ x: 0, y: 0, w: 40, h: 40 }, { x: 200, y: 0, w: 40, h: 40 }], -33);
   let out = t.update([{ x: 0, y: 0, w: 40, h: 40 }, { x: 200, y: 0, w: 40, h: 40 }], 0);
   assert.equal(out.length, 2);
   out = t.update([{ x: 0, y: 0, w: 40, h: 40 }, { x: 30, y: 0, w: 40, h: 40 }], 33); // the second one came close
+  out = t.update([{ x: 0, y: 0, w: 40, h: 40 }, { x: 30, y: 0, w: 40, h: 40 }], 50);
   for (let i = 2; i < 6; i++) out = t.update([{ x: 0, y: 0, w: 70, h: 40 }], i * 33); // now they move as one
   assert.equal(out.length, 2, "the far one's old box is still fading");
   const near = out.filter((b) => b.box.x < 100);
   assert.equal(near.length, 1, "one box for the joined thing"); assert(near[0].box.w > 60);
+});
+
+test("a one-frame flicker never gets a box", () => {
+  const t = new M.MotionTracker();
+  assert.equal(t.update([{ x: 10, y: 10, w: 20, h: 20 }], 0).length, 0);
+  assert.equal(t.update([], 33).length, 0); assert.equal(t.update([], 600).length, 0); assert.equal(t.tracks.length, 0);
+});
+
+test("boxes that touch become one; a moving arm gets a box around the whole person", () => {
+  const m = M.mergeBoxes([{ x: 0, y: 0, w: 10, h: 10 }, { x: 12, y: 0, w: 10, h: 10 }, { x: 100, y: 100, w: 5, h: 5 }], 3);
+  assert.equal(m.length, 2); assert(m.some((b) => b.x === 0 && b.w === 22));
+  const person = { x: 100, y: 50, w: 120, h: 300 };
+  const s = M.snapToPeople([{ x: 190, y: 120, w: 25, h: 40 }, { x: 400, y: 10, w: 30, h: 30 }], [person]);
+  assert.equal(s.length, 2);
+  const pb = s.find((b) => b.person === 0); assert(pb && pb.w > 120 && pb.h > 300 && pb.x < 100);
+  assert(s.some((b) => b.x === 400), "the thing not on a person keeps its own box");
 });
 
 // a person: shoulders 0.36 m, hips 0.26 m, body 0.48 m, ears 0.15 m — placed so that at 640 px / 68° they're `d` meters away
@@ -130,12 +168,15 @@ test("colors: red when close, yellow in the middle, green when far", () => {
   assert.equal(M.meters(2.34), "about 2.3 m"); assert.equal(M.meters(12.4), "about 12 m"); assert.equal(M.meters(null), "");
 });
 
-test("beep: silent far away, higher and faster the closer it gets", () => {
-  assert.equal(M.beepFor(2.5, 2), null); assert.equal(M.beepFor(null, 2), null);
-  const far = M.beepFor(1.9, 2), mid = M.beepFor(1, 2), close = M.beepFor(0.4, 2);
-  assert(close.freq > mid.freq && mid.freq > far.freq, "pitch goes up");
-  assert(close.every < mid.every && mid.every < far.every, "beeps come faster");
-  assert(close.freq <= 2800 && far.freq >= 1000 && close.every >= 90, "stays in a sane range");
+test("tone: low hum when nothing's near, higher and higher the closer it gets, over a huge range", () => {
+  assert.equal(M.pitchFor(null, 6), M.TONE_LOW); assert.equal(M.pitchFor(7, 6), M.TONE_LOW);
+  const f = [9, 6, 4, 2, 1, 0.5, 0.2].map((d) => M.pitchFor(d, 10));
+  for (let i = 1; i < f.length; i++) assert(f[i] > f[i - 1], "goes up: " + f.map(Math.round));
+  assert(Math.abs(M.pitchFor(0.2, 10) - M.TONE_HIGH) < 1, "top at right in front");
+  assert(M.TONE_HIGH / M.TONE_LOW >= 32, "at least 5 octaves of range");
+  // musical steps: the same distance step closer is the same jump up (ratio)
+  const r1 = M.pitchFor(4, 10) / M.pitchFor(5, 10), r2 = M.pitchFor(2, 10) / M.pitchFor(3, 10);
+  assert(Math.abs(r1 - r2) < 1e-9);
 });
 
 test("people's meters are smoothed between frames", () => {

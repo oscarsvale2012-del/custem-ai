@@ -1902,16 +1902,21 @@ function ctlButtons(L, w) {
    The camera is on only while this page is open. ---------------- */
 let MC = null;
 ui.mc = (() => {
-  const d = { boxes: true, skeleton: true, meters: false, sound: false, volume: 0.3, beepFrom: 1.5, mirror: true, scale: 1, hfov: 68, cam: "" };
+  const d = { boxes: true, skeleton: true, meters: false, sound: false, volume: 0.3, range: 6, mirror: true, scale: 1, hfov: 68, cam: "" };
   try { return { ...d, ...JSON.parse(lsGet("motionCam") || "{}"), cams: [], info: null }; } catch { return { ...d, cams: [], info: null }; }
 })();
 function mcSave() { const { cams, info, ...keep } = ui.mc; lsSet("motionCam", JSON.stringify(keep)); }
+/** Is the Motion Cam live on Stream right now? (then the camera keeps going on other pages, until you stop it) */
+const mcIsLive = () => !!(MC?.liveStream && LV?.sharing && LV.sharing.stream === MC.liveStream);
+/** Should the camera be on: the page is open, or it's live on Stream; never while VYRON is locked. */
+const mcWanted = () => !!S && !S.locked && (ui.route === "motioncam" || mcIsLive());
+function mcOff() { if (mcIsLive()) LV.stopShare(); if (MC) MC.liveStream = null; MC?.stop(); }
 function motionAfterDraw() {
-  const want = ui.route === "motioncam" && !!S && !S.locked;
-  if (!want) { if (MC && MC.status !== "off") MC.stop(); return; }
+  if (!mcWanted()) { if (MC && MC.status !== "off") mcOff(); return; }
+  if (ui.route !== "motioncam") return;
   if (!window.VMotion?.Cam) return;
   if (!MC) MC = new VMotion.Cam({
-    el: () => ({ video: $("#mcVideo"), canvas: $("#mcCanvas") }),
+    el: () => ({ canvas: $("#mcCanvas") }),
     opts: () => ui.mc,
     onChange: () => render(),
     onInfo: (i) => { ui.mc.info = i; const el = $("#mcInfo"); if (el) { const h = mcInfoHtml(); if (el.innerHTML !== h) el.innerHTML = h; } },
@@ -1919,7 +1924,10 @@ function motionAfterDraw() {
   if (MC.status === "off") MC.start(ui.mc.cam).then(mcCams);
 }
 // leaving the page (or locking VYRON) turns the camera off even if nothing redraws
-setInterval(() => { if (MC && MC.status !== "off" && (ui.route !== "motioncam" || !S || S.locked)) MC.stop(); }, 500);
+setInterval(() => {
+  if (MC && MC.status !== "off" && !mcWanted()) mcOff();
+  if (MC?.liveStream && !mcIsLive()) { MC.liveStream = null; render(); } // stopped from the Stream page
+}, 500);
 async function mcCams() {
   try {
     const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
@@ -1943,8 +1951,8 @@ VIEWS.motioncam = () => {
   const cams = m.cams.length > 1 ? `<select class="input" id="mcCamSel" style="width:auto;max-width:240px">${m.cams.map((c) => `<option value="${esc(c.id)}" ${c.id === (MC?.deviceId || m.cam) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>` : "";
   return `<div class="grid" style="grid-template-columns:minmax(0,1fr) 310px;align-items:start">
     <div class="panel pad stack">
-      <div class="row" style="gap:10px"><div class="h3 grow">Live camera</div>${cams}${st === "on" ? `<span class="chip ok"><span class="dot connected"></span>Camera on</span>` : ""}<button class="btn sm" data-act="mcFull">${ic("layout")}Full screen</button></div>
-      <div class="mc-screen" id="mcWrap"><video id="mcVideo" autoplay muted playsinline></video><canvas id="mcCanvas" ${sz ? `width="${sz.w}" height="${sz.h}"` : ""}></canvas>${over}${legend}</div>
+      <div class="row" style="gap:10px"><div class="h3 grow">Live camera</div>${cams}${mcIsLive() ? `<span class="st-live">LIVE</span><button class="btn sm danger" data-act="mcLiveStop">${ic("x")}Stop live</button>` : st === "on" ? `<span class="chip ok"><span class="dot connected"></span>Camera on</span><button class="btn sm primary" data-act="mcLive" title="Watch it on your other devices signed in to your VYRON account (Stream page)">${ic("stream")}Go live</button>` : ""}<button class="btn sm" data-act="mcFull">${ic("layout")}Full screen</button></div>
+      <div class="mc-screen" id="mcWrap"><canvas id="mcCanvas" ${sz ? `width="${sz.w}" height="${sz.h}"` : ""}></canvas>${over}${legend}</div>
       <div class="st-info" id="mcInfo">${mcInfoHtml()}</div>
     </div>
     <div class="stack">
@@ -1956,23 +1964,32 @@ VIEWS.motioncam = () => {
         ${tog("mirror", "Mirror", "like a selfie")}
       </div>
       <div class="panel pad stack">
-        <div class="row"><div class="h3 grow">Proximity beep</div><div class="toggle ${m.sound ? "on" : ""}" data-act="mcToggle" data-k="sound" title="Beep on/off"></div></div>
-        <div class="faint" style="font-size:12px">Beeps higher and faster the closer someone gets.</div>
+        <div class="row"><div class="h3 grow">Proximity sound</div><div class="toggle ${m.sound ? "on" : ""}" data-act="mcToggle" data-k="sound" title="Sound on/off"></div></div>
+        <div class="faint" style="font-size:12px">A tone that plays the whole time: a deep hum when nothing's near, going up to a high whistle the closer something comes.</div>
         <div class="row"><span class="grow faint">Volume</span><input type="range" min="0" max="1" step="0.05" value="${m.volume}" id="mcVol" style="width:150px"></div>
-        <div class="row"><span class="grow faint">Beep from</span><div class="seg">${[1, 1.5, 2, 3].map((d) => `<button class="${m.beepFrom === d ? "on" : ""}" data-act="mcBeepFrom" data-d="${d}">${d} m</button>`).join("")}</div></div>
+        <div class="row"><span class="grow faint">Range</span><div class="seg">${[2, 4, 6, 10].map((d) => `<button class="${m.range === d ? "on" : ""}" data-act="mcRange" data-d="${d}">${d} m</button>`).join("")}</div></div>
       </div>
       <div class="panel pad stack">
         <div class="h3">Meters wrong?</div>
         <div class="faint" style="font-size:12px;line-height:1.55">One webcam can only guess distance (from how big a person looks), so numbers are "about". Stand 2 m from the camera with your whole upper body in view, then press:</div>
         <div class="row" style="gap:8px"><button class="btn sm primary grow" data-act="mcCal">I'm 2 m away</button>${m.scale !== 1 ? `<button class="btn sm ghost" data-act="mcCalReset">Reset</button>` : ""}</div>
       </div>
-      <div class="faint" style="font-size:12px;padding:0 4px">Runs only on this PC. Nothing is recorded, saved or uploaded. The camera turns off when you leave this page.</div>
+      <div class="faint" style="font-size:12px;padding:0 4px">Runs only on this PC. Nothing is recorded or saved. The camera turns off when you leave this page, unless it's live: then only your own devices (signed in to your VYRON account) can watch it on Stream, until you press Stop live.</div>
     </div>
   </div>`;
 };
 Object.assign(ACT, {
-  mcToggle(el) { const k = el.dataset.k; ui.mc[k] = !ui.mc[k]; mcSave(); render(); if (k === "sound" && ui.mc.sound) MC?.beep(1800, ui.mc.volume); },
-  mcBeepFrom(el) { ui.mc.beepFrom = Number(el.dataset.d); mcSave(); render(); },
+  mcToggle(el) { const k = el.dataset.k; ui.mc[k] = !ui.mc[k]; mcSave(); render(); },
+  mcLive() {
+    if (!LV || !MC || MC.status !== "on") return toast("Turn the camera on first.");
+    if (LV.status !== "on") return toast(LV.status === "error" ? "Stream isn't connected: " + (LV.error === "SETUP" ? "it needs the Stream setup in Supabase." : LV.error) : "Stream is still connecting. Try again in a moment.", "error");
+    if (LV.sharing) return toast("You're already live on Stream. Stop that first (Stream page).", "error");
+    MC.liveStream = MC.live(30);
+    LV.startShare(MC.liveStream, "Motion Cam", "smooth", { control: false });
+    render(); toast("Motion Cam is live! Open Stream on your other device (same VYRON account) and press Watch.", "note");
+  },
+  mcLiveStop() { if (mcIsLive()) LV.stopShare(); MC.liveStream = null; render(); toast("Stopped. Motion Cam isn't live anymore."); },
+  mcRange(el) { ui.mc.range = Number(el.dataset.d); mcSave(); render(); },
   mcRetry() { MC?.start(ui.mc.cam).then(mcCams); },
   mcFull: () => $("#mcWrap")?.requestFullscreen?.().catch(() => {}),
   mcCal() {
@@ -1984,8 +2001,7 @@ Object.assign(ACT, {
 });
 document.addEventListener("input", (e) => {
   if (e.target.id !== "mcVol") return;
-  ui.mc.volume = Number(e.target.value); mcSave();
-  clearTimeout(ACT.mcVolT); ACT.mcVolT = setTimeout(() => MC?.beep(1800, ui.mc.volume), 120); // hear how loud it is
+  ui.mc.volume = Number(e.target.value); mcSave(); // the tone follows it right away
 });
 document.addEventListener("change", (e) => {
   if (e.target.id !== "mcCamSel") return;
