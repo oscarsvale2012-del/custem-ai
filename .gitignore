@@ -16,3 +16,4 @@ download/
 .testdata-account/
 .testdata-bridge/
 .testdata-team/
+*.blend1
