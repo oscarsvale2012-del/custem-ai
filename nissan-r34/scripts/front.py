@@ -256,6 +256,8 @@ def headlamps():
     r1 = b - nn * .010
     r2 = c + (b - c) * [.96, .955, .90] + ax_ * .040
     r3 = c + (b - c) * [.85, .93, .86] + ax_ * .105
+    for r in (r2, r3):      # stay under the carbon panel behind the lamp
+        r[:, 2] = np.minimum(r[:, 2], S.Zt(r[:, 0], np.abs(r[:, 1])) - .066)
     wall('HeadlampBowl', [r1, r2, r3], M.bezel, 'Lights', cap=True, capmat=M.bezel)
     for s, nm in ((1, 'R'), (-1, 'L')):
         fwd = np.array([-1, .10 * s, 0.0])

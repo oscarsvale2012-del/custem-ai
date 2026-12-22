@@ -1,7 +1,7 @@
 # Nissan Skyline GT-R R34 (Blender)
 
 A full 3D model of the Bayside Blue R34 GT-R from the three reference photos: exterior, right-hand-drive
-interior, and the RB26 engine bay, in a concrete garage. About 885,000 faces, all textures packed inside the file.
+interior, and the RB26 engine bay, in a concrete garage. About 884,000 faces, all textures packed inside the file.
 
 | File | What it is |
 | --- | --- |

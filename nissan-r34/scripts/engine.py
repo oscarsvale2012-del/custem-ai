@@ -52,9 +52,9 @@ def bay():
         # black underseal on the wheel side
         j = int(np.argmin(np.abs(prof[:, 1] + .12)))
         loft('WingUnderseal_' + nm, [r[j:] + [0, .004 * s, 0] for r in rows], U, E_, closed=False, caps=False, smooth=70)
-        a = np.linspace(-.12 * math.pi, 1.12 * math.pi, 40) * s
+        a = np.linspace(.14 * math.pi, .86 * math.pi, 40) * s
         ring = lambda z, r: np.stack([.165 + r * np.cos(a), s * .560 + r * np.sin(a), np.full(40, z)], 1)
-        loft('TowerUnderseal_' + nm, [ring(.50, .139), ring(.70, .135), ring(.765, .128)], U, E_, closed=False, caps=False, smooth=70)
+        loft('TowerUnderseal_' + nm, [ring(.50, .139), ring(.69, .135)], U, E_, closed=False, caps=False, smooth=70)
         for x in (-.40, -.18, .06, .30, .48):
             y = np.interp(x, xs, ye)
             bolt((x, s * (y - .022), float(Zb(x, y)) - .0215), .0052, mat=P)
