@@ -1,5 +1,5 @@
 """All sounds are made from scratch (noise and ringing metal), so there is nothing to license.
-python sounds.py out_dir            -> one wav per event, for the game
+python sounds.py out_dir            -> one wav per event and gun, for the game
 track(events, segs, duration)       -> the sound track of the preview"""
 import numpy as np, sys, os, wave
 from scipy.signal import butter, sosfilt, fftconvolve
@@ -59,7 +59,21 @@ SOUNDS = {
     'grab': lambda: mixd(.3, (0, .6, noise(.15, 200, 2200, .003, .018)), (.01, .2, ring(.1, M2, .010))),
     'shoulder': lambda: mixd(.4, (0, .7, noise(.25, 90, 900, .006, .035)), (.02, .3, noise(.3, 900, 4500, .02, .04)), (.03, .16, ring(.2, M1, .014))),
 }
-LOUD = dict(shot=1.0, mag_release=.30, mag_out=.34, mag_touch=.28, mag_seat=.55, slap=.42, bolt_release=.6, cloth=.24, grip_snap=.42, grab=.26, shoulder=.28)
+M3 = [(2350, 1, 1), (3480, .8, .8), (5230, .6, .6), (7900, .3, .4)]                         # steel slide
+
+
+def magnum():
+    """unsuppressed .50: a crack that overloads, a long low push, the slide on top"""
+    x = mixd(1.1, (0, 1.6, noise(.5, 700, 9500, .0002, .016)), (0, 1.8, noise(.6, 45, 330, .0012, .075)), (.004, .9, noise(.9, 250, 3200, .006, .13)), (.034, .22, clack(1, .02)), (.104, .30, clack(1.1, .03)))
+    return np.tanh(x * 1.6)
+
+
+PISTOL = dict(SOUNDS, shot=magnum,
+              slide_back=lambda: mixd(.4, (0, .45, noise(.2, 900, 6000, .05, .05)), (.10, .8, clack(1.1, .02)), (.10, .3, ring(.2, M3, .03))),
+              slide_forward=lambda: mixd(.5, (0, 1.0, clack(1.3, .03)), (0, .5, noise(.2, 110, 650, dec=.03)), (.003, .35, ring(.3, M3, .045))))
+for k_ in ('slap', 'bolt_release', 'grip_snap'):
+    del PISTOL[k_]
+LOUD = dict(slide_back=.42, slide_forward=.62, shot=1.0, mag_release=.30, mag_out=.34, mag_touch=.28, mag_seat=.55, slap=.42, bolt_release=.6, cloth=.24, grip_snap=.42, grab=.26, shoulder=.28)
 
 
 def step(hard):
@@ -72,7 +86,7 @@ def save(p, x):
         w.setnchannels(1 if x.ndim == 1 else 2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((x * 32000).astype('<i2').tobytes())
 
 
-def track(events, segs, dur):
+def track(events, segs, dur, bank=SOUNDS):
     n = int((dur + .6) * SR)
     dry, near = np.zeros(n), np.zeros(n)
 
@@ -81,8 +95,8 @@ def track(events, segs, dur):
         if k > 0:
             bus[i:i + k] += g * x[:k]
     for t, e in events:
-        if e in SOUNDS:
-            put(t, SOUNDS[e](), LOUD[e], dry)
+        if e in bank:
+            put(t, bank[e](), LOUD[e], dry)
     for t in [t for t, e in events if e == 'shot']:            # brass on concrete
         for k, q in enumerate((.62, .80, .93, 1.01)):
             put(t + q + rng.uniform(-.04, .04), ring(.3, [(5200 + 300 * k, 1, 1), (7400, .6, .7), (9800, .4, .5)], .035), .09 * .6 ** k, dry)
@@ -117,7 +131,8 @@ def track(events, segs, dur):
 
 
 if __name__ == '__main__':
-    os.makedirs(sys.argv[1], exist_ok=True)
-    for k, f in SOUNDS.items():
-        x = f(); save(os.path.join(sys.argv[1], k + '.wav'), x / np.abs(x).max() * .9)
-    print(len(SOUNDS), 'sounds')
+    for name, bank in (('AR15', SOUNDS), ('Deagle', PISTOL)):
+        os.makedirs(os.path.join(sys.argv[1], name), exist_ok=True)
+        for k, f in bank.items():
+            x = f(); save(os.path.join(sys.argv[1], name, k + '.wav'), x / np.abs(x).max() * .9)
+    print(len(SOUNDS), '+', len(PISTOL), 'sounds')

@@ -118,7 +118,7 @@ def camera(ob):
     c.clip_start, c.clip_end = .01, 200
     c.dof.use_dof = True
     c.dof.focus_distance = 14
-    for tgt, prop, ex in ((c, 'lens', f'{LENS[0]}+({LENS[1] - LENS[0]})*a'), (c.dof, 'aperture_fstop', '22/(1+a*a*1.2)')):
+    for tgt, prop, ex in ((c.dof, 'focus_distance', f'{anim.FOCUS[0]}+({anim.FOCUS[1] - anim.FOCUS[0]})*a'), (c, 'lens', f'{LENS[0]}+({LENS[1] - LENS[0]})*a'), (c.dof, 'aperture_fstop', '22/(1+a*a*1.2)')):
         d = tgt.driver_add(prop).driver
         v = d.variables.new()
         v.name = 'a'

@@ -60,7 +60,7 @@ if __name__ == '__main__':
     import sounds
     J = json.load(open(sys.argv[2])); fs = sorted(glob.glob(os.path.join(sys.argv[1], '*.png')))
     W, H = map(int, (sys.argv[4] if len(sys.argv) > 4 else '1280x720').split('x'))
-    wav = sys.argv[3] + '.wav'; sounds.save(wav, sounds.track(J['events'], J['segs'], J['n'] / J['fps']))
+    wav = sys.argv[3] + '.wav'; sounds.save(wav, sounds.track(J['events'], J['segs'], J['n'] / J['fps'], sounds.PISTOL if J.get('gun') == 'Deagle' else sounds.SOUNDS))
     p = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', '30', '-i', '-', '-i', wav, '-c:v', 'libx264', '-preset', 'slow', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', sys.argv[3]], stdin=subprocess.PIPE)
     for f in fs:
         i = cv2.imread(f).astype(np.float32) / 255

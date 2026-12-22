@@ -1,14 +1,17 @@
-"""python scene.py gun.blend texture_dir out.blend  ->  rig + actions + preview corridor + bodycam camera"""
+"""python scene.py gun.blend texture_dir out.blend [baked corridor folder]  ->  rig + actions + preview corridor + bodycam camera"""
 import bpy, sys, os, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rig, world
 anim = rig.anim
 
 
-def main(gun_blend, tex, out):
+def main(gun_blend, tex, out, baked=None):
     ob, cam, lib, reel = rig.assemble(gun_blend, tex)
     sc = bpy.context.scene
-    world.build()
+    if baked:
+        world.load(baked)
+    else:
+        world.build()
     world.haze()
     P, yaw = world.path(reel)
     act = bpy.data.actions['Showreel']
@@ -42,9 +45,9 @@ def main(gun_blend, tex, out):
     sc.frame_set(0)
     bpy.ops.wm.save_as_mainfile(filepath=out, compress=True)
     import json
-    json.dump(dict(events=reel.ev, segs=reel.segs, n=reel.n, fps=anim.FPS), open(out + '.json', 'w'))
+    json.dump(dict(events=reel.ev, segs=reel.segs, n=reel.n, fps=anim.FPS, gun=anim.WEAPON), open(out + '.json', 'w'))
     print('scene saved', reel.n, 'frames')
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])

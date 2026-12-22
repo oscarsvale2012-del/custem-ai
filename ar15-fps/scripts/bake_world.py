@@ -1,5 +1,5 @@
 """Bake the preview corridor, light included, so that every film frame is fast:
-python bake_world.py work_dir [size] [samples]   ->  work_dir/corridor.blend + corridor_<A|B>.png + corridor_wet_<A|B>.png"""
+python bake_world.py work_dir [size] [samples]   ->  work_dir/corridor_raw.blend + c_<A|B>_{light_dn.exr,albedo,normal,wet}"""
 import bpy, sys, os, time, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Vector
@@ -94,6 +94,8 @@ def main():
             op([q]); bpy.ops.object.bake(type=typ, use_clear=True, normal_space='OBJECT')
             im.filepath_raw = f'{work}/c_{n}_{ch}.' + ('exr' if ch == 'light' else 'png'); im.file_format = 'OPEN_EXR' if ch == 'light' else 'PNG'; im.save(); res[n, ch] = im
             print(' ', n, ch, round(time.time() - t, 1), 's', flush=True)
+    for q in 'AB':
+        world.denoise(f'{work}/c_{q}_light.exr', f'{work}/c_{q}_light_dn.exr')
     bpy.ops.wm.save_as_mainfile(filepath=f'{work}/corridor_raw.blend', compress=True)
     print('baked', round(time.time() - t0, 1), 's')
 

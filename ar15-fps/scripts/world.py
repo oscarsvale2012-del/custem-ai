@@ -150,6 +150,65 @@ def haze(density=.012):
     return b
 
 
+def denoise(src, dst):
+    """clean a baked light map with Open Image Denoise: photograph it flat, one sample, with the denoiser on"""
+    sc = bpy.data.scenes.new('dn')
+    im = bpy.data.images.load(src); im.colorspace_settings.name = 'Non-Color'
+    n = im.size[0]
+    me = bpy.data.meshes.new('dn'); me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
+    uv = me.uv_layers.new(); uv.data.foreach_set('uv', [0, 0, 1, 0, 1, 1, 0, 1])
+    m = bpy.data.materials.new('dn'); m.use_nodes = True; t = m.node_tree; t.nodes.clear()
+    i, e, o = t.nodes.new('ShaderNodeTexImage'), t.nodes.new('ShaderNodeEmission'), t.nodes.new('ShaderNodeOutputMaterial')
+    i.image, i.interpolation = im, 'Closest'; t.links.new(i.outputs[0], e.inputs[0]); t.links.new(e.outputs[0], o.inputs[0]); me.materials.append(m)
+    q = bpy.data.objects.new('dn', me); sc.collection.objects.link(q)
+    c = bpy.data.cameras.new('dn'); c.type, c.ortho_scale = 'ORTHO', 1.0
+    k = bpy.data.objects.new('dn', c); k.location = (.5, .5, 1); sc.collection.objects.link(k); sc.camera = k
+    r = sc.render; r.engine = 'CYCLES'; r.resolution_x, r.resolution_y, r.resolution_percentage, r.filter_size = n, n, 100, .01
+    sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.use_adaptive_sampling, sc.cycles.pixel_filter_type = 1, True, False, 'BOX'
+    sc.cycles.filter_width = .01
+    sc.view_settings.view_transform = 'Raw'
+    f = r.image_settings; f.file_format, f.color_mode, f.color_depth = 'OPEN_EXR', 'RGB', '16'
+    r.filepath = dst
+    bpy.ops.render.render(write_still=True, scene=sc.name)
+    bpy.data.scenes.remove(sc); bpy.data.objects.remove(q); bpy.data.objects.remove(k); bpy.data.images.remove(im)
+
+
+def load(work):
+    """the corridor with its light baked in (bake_world.py): walls glow with what they reflect, puddles still mirror, the lamps still light the gun"""
+    with bpy.data.libraries.load(f'{work}/corridor_raw.blend') as (src, dst):
+        dst.objects = [n for n in src.objects if n.startswith(('Corridor', 'Sun', 'Portal'))]; dst.worlds = src.worlds
+    col = bpy.data.collections.new('Preview Set'); bpy.context.scene.collection.children.link(col)
+    bpy.context.scene.world = dst.worlds[0]
+    for o in dst.objects:
+        col.objects.link(o)
+        if o.type != 'MESH':
+            continue
+        k = o.name[8]
+        m = bpy.data.materials.new('Baked' + k); m.use_nodes = True; t = m.node_tree; t.nodes.clear(); m.cycles.emission_sampling = 'NONE'
+        def tex(ch, data):
+            n = t.nodes.new('ShaderNodeTexImage'); n.image = bpy.data.images.load(f'{work}/c_{k}_{ch}'); n.image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'; return n.outputs[0]
+        def node(kind, *inp, **kw):
+            n = t.nodes.new(kind)
+            for a, b in kw.items():
+                setattr(n, a, b)
+            for q, a in zip(n.inputs, inp):
+                if a is not None:
+                    t.links.new(a, q) if hasattr(a, 'node') else setattr(q, 'default_value', a)
+            return n
+        mul = node('ShaderNodeVectorMath', tex('light_dn.exr', True), tex('albedo.png', False), operation='MULTIPLY').outputs[0]
+        em = node('ShaderNodeEmission', mul, 1.0).outputs[0]
+        rough = tex('wet.png', True)
+        nm = node('ShaderNodeNormalMap', 1.0, tex('normal.png', True), space='OBJECT').outputs[0]
+        gl = node('ShaderNodeBsdfAnisotropic', (1, 1, 1, 1), rough); t.links.new(nm, gl.inputs['Normal'])
+        fr = node('ShaderNodeFresnel', 1.36, nm).outputs[0]
+        wet = node('ShaderNodeMapRange', rough, .16, .42, 1.0, 0.0).outputs[0]
+        mix = node('ShaderNodeMixShader', node('ShaderNodeMath', fr, wet, operation='MULTIPLY').outputs[0], em, gl.outputs[0])
+        t.links.new(mix.outputs[0], node('ShaderNodeOutputMaterial').inputs[0])
+        o.data.materials.clear(); o.data.materials.append(m)
+        o.data.polygons.foreach_set('material_index', np.zeros(len(o.data.polygons), int))
+    return col
+
+
 def path(reel):
     """put the player in the corridor: walk forward, drift a little sideways, turn the head a touch"""
     n, t = reel.n, reel.t

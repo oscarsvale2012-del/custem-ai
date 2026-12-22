@@ -15,7 +15,7 @@ TH = math.atan2(FRONT[1] - REAR[1], FRONT[0] - REAR[0])
 A.PIV = mm(0, -52, -62)
 eye = (REAR[1] + 62) * math.cos(TH) - (REAR[0] + 52) * math.sin(TH)
 A.HIP = v(.070, .314, -.116, 1.6, -2.5, 4.5)
-A.ADS = v(0, .318, -eye * .001, -math.degrees(TH), 0, 0)
+A.ADS = v(0, .285, -eye * .001, -math.degrees(TH), 0, 0)
 A.RUN = v(.070, .300, -.150, 7.0, 7.0, 15.0)
 A.SPRINT = v(.132, .290, -.150, 38.0, 8.0, 12.0)
 A.TILT = v(.066, .315, -.064, 17.0, 27.0, 17.0)
@@ -34,6 +34,8 @@ A.PIVOT = {'CameraBone': (0, 0, 0), 'Gun': A.PIV, 'Right Arm': (0, r6arms.L * .0
            'MagRelease': mm(0, Y(1477), Z(1318)), 'BoltCatch': A.CATCH_AT}
 A.PREFIX, A.FLASH_PART, A.PORT, A.CASE, A.FLASH = 'DE_', 'DE_Barrel', (.006, .012, .014), (1.45, .74), 3.2
 A.FIRE = .84
+A.WEAPON, A.AIM_DIR = 'Deagle', (0, math.cos(TH), math.sin(TH))
+A.FOCUS = (14.0, .62)                                                   # iron sights: the eye is on the front blade
 A.CLIMB = (1.25, .28)
 A.PLAN = [('Equip', None), ('Idle', .9), ('Walk', 1.6), ('Run', 1.8), ('Sprint', 2.6), ('Idle', .5), ('Burst', 1.15), ('AimIn', None), ('AimIdle', 1.0), ('AimBurst', 2.75), ('AimOut', None), ('ReloadEmpty', None), ('Idle', .8)]
 A.GUNS = dict(Burst=[0, .42], AimBurst=[0, .72, 1.34, 1.62, 1.90])

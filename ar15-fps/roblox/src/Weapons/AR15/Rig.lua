@@ -19,5 +19,9 @@ return {
 		["Right Arm"] = { bone = "Right Arm", size = { 1.00000, 1.00000, 2.00000 }, center = { 0.00000, 0.00000, -1.00000 } },
 		["Left Arm"] = { bone = "Left Arm", size = { 1.00000, 1.00000, 2.00000 }, center = { 0.00000, 0.00000, -1.00000 } },
 	},
+	Muzzle = { 0.00000, 0.00000, -5.69231 },
+	Port = { 0.17308, -0.07692, 0.50000 }, -- where the empty cases come out
+	Case = { 0.0923, 0.4279 },
+	Aim = { 0.00000, 0.00000, -1.00000 }, -- the line over the sights
 	Lens = { width = 0.35769, height = 0.25385, center = { 0.00000, 0.64712, 0.37212 } },
 }

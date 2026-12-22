@@ -45,7 +45,10 @@ def grip(sgn):
             pts = [(u + r * rng.uniform(.75, 1.15) * math.cos(a0 + 6.283 * k / n), v + r * rng.uniform(.75, 1.15) * math.sin(a0 + 6.283 * k / n)) for k in range(n)]
             d.poly(pts, (2,), int(rng.uniform(150, 255)))
     for r in (up, lo):
-        d.line(list(map(tuple, r)) + [tuple(r[0])], .30)
+        q_ = list(map(tuple, r)) + [tuple(r[0])]
+        for e, f in zip(q_, q_[1:]):                                 # the outline stops at the medallion
+            if min(math.dist(e, med), math.dist(f, med)) > 9.4:
+                d.line([e, f], .30)
     d.circ(*med, 8.6, .55, (1,)); d.circ(*med, 7.3, .3, (1,))
     d.text(*med, 'LF', 7.0, (2,), 'Inter-Black')
     return d

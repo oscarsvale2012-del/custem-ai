@@ -46,11 +46,14 @@ Color3 = { new = function(...) return { ... } end, fromRGB = function(...) retur
 UDim = { new = function(a, b) return { a, b } end }
 UDim2 = { new = function(...) return { ... } end, fromOffset = function(a, b) return { 0, a, 0, b } end, fromScale = function(a, b) return { a, 0, b, 0 } end }
 NumberSequenceKeypoint = { new = function(t, v) return { t, v } end }
+ColorSequence = { new = function(c) return c end }
+NumberRange = { new = function(a, b) return { a, b } end }
 NumberSequence = { new = function(k) return k end }
 Enum = setmetatable({}, { __index = function(t, e) local x = setmetatable({}, { __index = function(q, k) local v = { Name = k, EnumType = e, Value = 200 } rawset(q, k, v) return v end }) rawset(t, e, x) return x end })
 -- instances; only properties that exist may be set
 local OK = {
-	Part = "Name Parent Transparency Size CFrame Color Material Reflectance Anchored CanCollide CanTouch CanQuery CastShadow Massless TopSurface BottomSurface",
+	Part = "Name Parent Transparency Size CFrame Color Material Reflectance Anchored CanCollide CanTouch CanQuery CastShadow Massless TopSurface BottomSurface Shape AssemblyLinearVelocity AssemblyAngularVelocity",
+	ParticleEmitter = "Name Parent Texture Color LightEmission LockedToPart Lifetime Speed SpreadAngle Rotation Size Transparency Enabled EmissionDirection Drag",
 	Model = "Name Parent", Folder = "Name Parent", ModuleScript = "Name Parent", Shirt = "Name Parent", BindableEvent = "Name Parent",
 	Humanoid = "Name Parent EvaluateStateMachine DisplayDistanceType WalkSpeed Health FloorMaterial",
 	SurfaceGui = "Name Parent Face SizingMode PixelsPerStud LightInfluence Brightness ClipsDescendants ResetOnSpawn Adornee",
@@ -89,16 +92,20 @@ M.__index = function(o, k)
 	error(o._c .. " has no member " .. tostring(k))
 end
 function F.FindFirstChild(o, n) for _, c in ipairs(o._k) do if c.Name == n then return c end end end
-function F.WaitForChild(o, n) return assert(F.FindFirstChild(o, n), "WaitForChild would hang: " .. n) end
+function F.WaitForChild(o, n, limit) local c = F.FindFirstChild(o, n) assert(c or limit, "WaitForChild would hang: " .. n) return c end
 function F.FindFirstChildOfClass(o, n) for _, c in ipairs(o._k) do if c._c == n then return c end end end
 function F.GetChildren(o) return { unpack(o._k) } end
 function F.GetDescendants(o) local r = {} local function w(q) for _, c in ipairs(q._k) do r[#r + 1] = c w(c) end end w(o) return r end
 function F.IsA(o, c) return o._c == c or (c == "BasePart" and (o._c == "Part" or o._c == "MeshPart")) end
 function F.Clone(o) local n = make(o._c) for k, v in pairs(o._p) do if k ~= "Parent" then n._p[k] = v end end return n end
 function F.Play() end
+emitted, cases = 0, 0
+function F.Emit(_, n) emitted = emitted + n end
 dirError = 0
-function F.Fire(_, o, d)
+function F.Fire(_, o, d, name)
 	shots = shots + 1
+	lastGun, lastDir = name, { d.X, d.Y, d.Z }
+	if name ~= "AR15" then return end
 	-- where does the dot on the glass appear from the eye? the bullet has to fly there
 	local lens = F.FindFirstChild(F.FindFirstChild(workspace.CurrentCamera, "Viewmodel"), "Dot")
 	local s = dotState()
@@ -112,16 +119,20 @@ end
 Instance = { new = make }
 warn = function(s) error("warn: " .. s) end
 shots = 0
-local folder, clipsF, storage, char = make("Folder"), make("Folder"), make("Folder"), make("Model")
-clipsF.Name, clipsF.Parent = "Clips", folder
+local folder, weapons, storage, char = make("Folder"), make("Folder"), make("Folder"), make("Model")
+weapons.Name, weapons.Parent = "Weapons", folder
 do local e = make("BindableEvent") e.Name = "Shot" e.Parent = folder end
 local values = {}
 require = function(m) return values[m] end
-function addModule(name, src, clip) local m = make("ModuleScript") m.Name = name m.Parent = clip and clipsF or folder values[m] = assert(load(src, "=" .. name))() _G[name] = values[m] end
-function buildModel()
-	local m = make("Model") m.Name = "AR15_Viewmodel" m.Parent = storage
-	for n in pairs(Rig.Parts) do local p = make("MeshPart") p.Name = n p.Parent = m end
+local function module(name, src, parent) local m = make("ModuleScript") m.Name = name m.Parent = parent values[m] = assert(load(src, "=" .. name))() return values[m] end
+function addModule(name, src) _G[name] = module(name, src, folder) end
+Rigs = {}
+function addGun(name, rig) local f, c, m = make("Folder"), make("Folder"), make("Model") f.Name, f.Parent, c.Name, c.Parent = name, weapons, "Clips", f
+	Rigs[name] = module("Rig", rig, f)
+	m.Name = name .. "_Viewmodel" m.Parent = storage
+	for n in pairs(Rigs[name].Parts) do local p = make("MeshPart") p.Name = n p.Parent = m end
 end
+function addClip(gun, name, src) module(name, src, weapons:FindFirstChild(gun):FindFirstChild("Clips")) end
 local hum, root, camera = make("Humanoid"), make("Part"), make("Camera")
 hum.Parent, root.Parent, root.Name = char, char, "HumanoidRootPart"
 hum.Health, hum.WalkSpeed, hum.FloorMaterial = 100, 16, "Grass"
@@ -134,14 +145,15 @@ local UIS = { InputBegan = signal(), InputEnded = signal() }
 local steps, lighting = {}, make("Folder")
 local RS = { BindToRenderStep = function(_, n, p, f) steps[#steps + 1] = { p, f } table.sort(steps, function(a, b) return a[1] < b[1] end) end }
 workspace = { CurrentCamera = camera, BulkMoveTo = function(_, ps, cs) assert(#ps == #cs) for i, p in ipairs(ps) do p.CFrame = cs[i] end end }
-local S = { Players = { LocalPlayer = player }, RunService = RS, UserInputService = UIS, ReplicatedStorage = storage, Lighting = lighting }
+local S = { Players = { LocalPlayer = player }, RunService = RS, UserInputService = UIS, ReplicatedStorage = storage, Lighting = lighting, Debris = { AddItem = function() cases = cases + 1 end } }
 game = { GetService = function(_, n) return assert(S[n], n) end }
-local turnRate, base = 0, nil
+local turnRate, tiltRate, base = 0, 0, nil
 function runClient(src) script = { Parent = folder } assert(load(src, "=Client"))() end
 function frame(dt)
 	for _, s in ipairs(steps) do
 		if s[1] >= 200 then
 			if turnRate ~= 0 then camera.CFrame = CFrame.new(camera.CFrame.p.X, camera.CFrame.p.Y, camera.CFrame.p.Z) * CFrame.Angles(0, turnRate * dt, 0) * cf(vec(), camera.CFrame.r) end
+			if tiltRate ~= 0 then camera.CFrame = camera.CFrame * CFrame.Angles(tiltRate * dt, 0, 0) end
 			base = camera.CFrame
 		end
 		s[2](dt)
@@ -161,5 +173,7 @@ function blur() return lighting:FindFirstChildOfClass("DepthOfFieldEffect").Near
 function setSpeed(s) root._x.AssemblyLinearVelocity = vec(0, 0, -s) end
 function walkSpeed() return hum.WalkSpeed end
 function turn(r) turnRate = r end
+function tilt(r) tiltRate = r end
+function pitch() return math.deg(math.asin(base.LookVector.Y)) end
 function shown() return vm() ~= nil end
 function kill() hum.Health = 0 end

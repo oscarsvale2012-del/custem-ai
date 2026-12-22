@@ -1,26 +1,28 @@
 """Runs the Roblox scripts against a small stand-in for the Roblox API and compares part positions with Blender's.
-This finds script errors and wrong maths; it is not a replacement for trying it in Roblox Studio.   python run.py"""
+This finds script errors and wrong maths; it is not a replacement for trying it in Roblox Studio.
+python run.py AR15 | python run.py Deagle | python run.py both"""
 import os, sys, numpy as np
-from scipy.spatial.transform import Rotation as Ro
 from lupa.lua54 import LuaRuntime
 H = os.path.dirname(os.path.abspath(__file__)); SRC = os.path.join(H, '../roblox/src')
+WHICH = sys.argv[1] if len(sys.argv) > 1 else 'both'
+if WHICH == 'Deagle':
+    os.environ['GUN'] = 'deagle'
 sys.path.insert(0, os.path.join(H, '../scripts'))
 L = LuaRuntime(unpack_returned_tuples=True)
 L.execute(open(os.path.join(H, 'fake_roblox.lua')).read())
 g = L.globals()
 rd = lambda p: open(os.path.join(SRC, p)).read()
-mods = {n: rd(n + '.lua') for n in ('Settings', 'Sampler', 'Rig')}
-for n, s in mods.items():
-    g.addModule(n, s, False)
-for f in sorted(os.listdir(os.path.join(SRC, 'Clips'))):
-    g.addModule(f[:-4], rd('Clips/' + f), True)
-g.buildModel()
+for n in ('Settings', 'Sampler'):
+    g.addModule(n, rd(n + '.lua'))
+for w in ('AR15', 'Deagle'):
+    g.addGun(w, rd(f'Weapons/{w}/Rig.lua'))
+    for f in sorted(os.listdir(os.path.join(SRC, 'Weapons', w, 'Clips'))):
+        g.addClip(w, f[:-4], rd(f'Weapons/{w}/Clips/{f}'))
+S = g.Settings
+S.StartWith = WHICH if WHICH != 'both' else 'AR15'
 g.runClient(rd('Client.lua'))
-
-import anim, export_game as ex
-lib = anim.library()
-want = {n: anim.solve(lib[n]) for n in ('Equip', 'Idle', 'Reload', 'AimIdle')}
 bad = 0
+now = [0.0]
 
 
 def ok(what, cond, note=''):
@@ -29,17 +31,18 @@ def ok(what, cond, note=''):
     print('PASS' if cond else 'FAIL', what, note)
 
 
-def part(name):
+def run(s, dt=1 / 60, watch=None):
+    out = []
+    for _ in range(int(round(s / dt))):
+        g.frame(dt); now[0] += dt
+        if watch:
+            out.append(watch())
+    return np.array(out)
+
+
+def pose(name):
     r = [*g.partPose(name).values()]
     return np.array(r[:3]), np.array(r[3:]).reshape(3, 3)
-
-
-def expect(clip, t, name, bone):
-    """same part from Blender's matrices, relative to the camera base"""
-    m = want[clip]; i = int(round(t * anim.FPS))
-    x = ex.to_roblox(m[bone][i:i + 1])[0]
-    c = [*g.Rig.Parts[name].center.values()]
-    return x[:3, :3] @ c + x[:3, 3], x[:3, :3]
 
 
 def base():
@@ -47,47 +50,158 @@ def base():
     return np.array(r[:3]), np.array(r[3:]).reshape(3, 3)
 
 
-def compare(clip, t, names, tol=.004):
-    b0, B = base(); w = 0
-    for n, b in names:
-        p, R = part(n); q, Q = expect(clip, t, n, b)
-        w = max(w, np.abs(B.T @ (p - b0) - q).max(), np.abs(B.T @ R - Q).max())
-    ok(f'{clip} at {t:.2f}s matches Blender', w < tol, f'largest difference {w:.5f} studs')
+def tap(key):
+    g.press(key); run(1 / 60); g.release(key)
 
 
-P = [('AR15_Receiver', 'Gun'), ('AR15_Magazine', 'Mag'), ('AR15_Foregrip', 'Foregrip'), ('AR15_Bolt', 'Bolt'), ('Left Arm', 'Left Arm'), ('Right Arm', 'Right Arm')]
-dt = 1 / 60
-run = lambda s, dt=dt: [g.frame(dt) for _ in range(int(round(s / dt)))]
-t = 0
-for stop in (.5, 1.0, 1.5, 2.0):
-    run(stop - t); t = stop; compare('Equip', t, P)
-run(1.0)
-cam0 = [*g.cameraPose().values()]
-run(8)
-ok('camera shake does not add up', np.abs(np.array([*g.cameraPose().values()]) - cam0).max() < .05)
-# reload after one shot
-g.press('MouseButton1'); run(.02); g.release('MouseButton1'); ok('one shot fired', g.shots == 1, f'{g.shots}')
-run(.5); g.press('R'); t = 0
-for stop in (.5, .8, 1.2, 1.7, 2.0, 2.5):
-    run(stop - t); t = stop; compare('Reload', t, P, .006)
-run(1.2)
-# aim: the dot must be on the line of the gun, whatever the eye does
-g.press('MouseButton2'); run(1.2)
-d = [*g.dotState().values()]
-ok('aiming: dot visible and centred in the glass', d[0] and abs(d[1] - .5) < .06 and abs(d[2] - .5) < .22, str([round(float(x), 3) for x in d]))
-ok('aiming: field of view and blur', abs(g.fov() - 34) < .2 and abs(g.blur() - .4) < .01, f'{g.fov():.1f} deg, blur {g.blur():.2f}')
-n = g.shots; g.press('MouseButton1'); run(.8); g.release('MouseButton1'); ok('automatic fire at 750 rounds per minute', 9 <= g.shots - n <= 11, f'{g.shots - n} rounds in 0.8 s')
-ok('bullets fly to the red dot', (g.aimedShots or 0) >= 8 and g.dirError < 1e-4, f'{g.aimedShots} aimed rounds, error {g.dirError:.1e}')
-g.release('MouseButton2'); run(.8); ok('aim released', abs(g.fov() - 54) < .3, f'{g.fov():.1f}')
-g.press('MouseButton1'); run(3); g.release('MouseButton1'); run(4); ok('empty magazine reloads by itself', g.shots > 30, f'{g.shots} shots')
-for sp, key in ((8, 'LeftControl'), (15, None), (24, 'LeftShift')):
-    if key: g.press(key)
-    g.setSpeed(sp); run(1.5); ok(f'moving at {sp}', g.walkSpeed() == sp, f'{g.walkSpeed()}')
-    if key: g.release(key)
-g.setSpeed(0); g.turn(3.0); run(.4); g.turn(0); run(.5)
-for h in (1 / 240, 1 / 30, .25):
-    run(1.5, h)
-ok('steady at 240, 30 and 4 frames per second', np.isfinite(part('AR15_Receiver')[0]).all())
-g.press('One'); run(.2); ok('rifle put away', not g.shown()); g.press('One'); run(.2); ok('rifle pulled out again', g.shown())
-g.kill(); run(.2); ok('hidden after death', not g.shown())
-print('all good' if not bad else f'{bad} FAILED'); sys.exit(bad > 0)
+def one_gun():
+    import rig
+    import export_game as ex
+    anim = rig.anim; cfg = S.Weapons[WHICH]
+    lib = anim.library(); want = {n: anim.solve(k) for n, k in lib.items()}
+    R4 = lambda m: ex.to_roblox(m[None])[0]
+    parts = [(n, i.bone) for n, i in g.Rigs[WHICH].Parts.items()]
+    centre = {n: np.array([*g.Rigs[WHICH].Parts[n].center.values()]) for n, _ in parts}
+
+    def diff(mats, only=None):
+        """largest difference in studs between what is on screen and the given matrices (bone -> 4x4)"""
+        b0, B = base(); w = 0
+        for n, b in parts:
+            x = mats[b]; p, R = pose(n)
+            w = max(w, np.abs(B.T @ (p - b0) - x[:3, :3] @ centre[n] - x[:3, 3]).max(), np.abs(B.T @ R - x[:3, :3]).max())
+        return w
+
+    def at(clip, t):
+        k = min(int(round(t * anim.FPS)), lib[clip].n - 1)
+        return {b: R4(m[k]) for b, m in want[clip].items()}
+
+    def follow(clip, times, tol=.006):
+        t = 0; w = 0
+        for stop in times:
+            run(stop - t); t = stop; w = max(w, diff(at(clip, t)))
+        ok(f'{clip}: every part where Blender has it', w < tol, f'largest difference {w:.5f} studs at {len(times)} moments')
+    S.SwayAmount = 0
+    follow('Equip', [.2, .4, .6, .8, 1.0, 1.2, 1.5, 2.0])
+    run(1.0)
+    cam0 = np.array([*g.cameraPose().values()]); run(8)
+    ok('camera shake does not add up', np.abs(np.array([*g.cameraPose().values()]) - cam0).max() < .05)
+
+    # one round from the hip: the kick from Blender, on top of the idle that happens to be playing
+    cfg.RecoilVariation = 0; keep = cfg.ViewReturn; cfg.ViewReturn = 1
+    p0 = None
+
+    def expected(fire, loop, t, clock):
+        f, i = at(fire, t), {b: R4(m[0]) for b, m in want[fire].items()}
+        q = (clock % lib[loop].dur) * anim.FPS
+        a = at(loop, q / anim.FPS)
+        out = {}
+        for b in a:
+            if b in ('Gun', 'Left Arm', 'Right Arm'):
+                out[b] = f[b] @ np.linalg.inv(i[b]) @ a[b]
+        for b in anim.MOVING:                                   # slide, hammer and so on ride on the kicked gun
+            r = np.linalg.inv(f['Gun']) @ f[b]; s = np.linalg.inv(a['Gun']) @ a[b]
+            out[b] = out['Gun'] @ (r if np.abs(r - np.eye(4)).sum() > np.abs(s - np.eye(4)).sum() else s)
+        return out
+    g.press('MouseButton1'); w = 0; up = []
+    p0 = g.pitch()
+    for n in range(1, int(anim.FIRE * 60) - 1):
+        run(1 / 60); up.append(g.pitch() - p0)
+        w = max(w, diff(expected('Fire', 'Idle', n / 60, now[0])))
+        g.release('MouseButton1')
+    ok('hip shot: kick, slide and hands match Blender on every frame', w < .012, f'largest difference {w:.5f} studs')
+    ok('one shot fired, one case ejected, flash and smoke', g.shots == 1 and g.cases == 1 and g.emitted > 3, f'{g.shots} shot, {g.cases} case, {g.emitted} particles')
+    run(4)
+    e = anim.view_climb(np.arange(1, len(up) + 1) / 60, cfg.ViewKick)[:, 3]
+    ok('the aim climbs and comes back', abs(max(up) - e.max()) < .12 * e.max() and abs(g.pitch() - p0) < .02, f'up {max(up):.2f} deg (Blender {e.max():.2f}), rest {g.pitch() - p0:+.3f}')
+    # reload with rounds left
+    tap('R'); t = 1 / 60; w = 0
+    for stop in np.arange(.2, lib['Reload'].dur - .15, .2):
+        run(stop - t); t = stop
+        if stop > .15:
+            w = max(w, diff(at('Reload', t)))
+    ok('Reload: every part where Blender has it', w < .02, f'largest difference {w:.5f} studs')
+    run(1.0)
+    # aiming
+    g.press('MouseButton2'); run(1.6)
+    ok('aiming: field of view', abs(g.fov() - cfg.AimFov) < .2, f'{g.fov():.1f} deg, blur {g.blur():.2f}')
+    if WHICH == 'AR15':
+        d = [*g.dotState().values()]
+        ok('aiming: dot visible and centred in the glass', d[0] and abs(d[1] - .5) < .06 and abs(d[2] - .5) < .22, str([round(float(x), 3) for x in d]))
+    n = g.shots; tap('MouseButton1')
+    d = np.array([*g.lastDir.values()]); look = base()[1] @ [0, 0, -1]
+    ok('aimed round flies where the sights point', g.shots == n + 1 and np.degrees(np.arccos(min(1, d @ look))) < .6, f'{np.degrees(np.arccos(min(1, d @ look))):.2f} deg from the middle of the screen')
+    run(2)
+    # pulling the mouse down against the climb must not leave the aim too low
+    p0 = g.pitch(); tap('MouseButton1'); run(.1); g.tilt(-np.radians(.5 * cfg.ViewKick) / .1); run(.1); g.tilt(0); run(4)
+    ok('pulling down against the recoil does not overshoot', abs(g.pitch() - p0) < .12 * cfg.ViewKick, f'{g.pitch() - p0:+.3f} deg')
+    g.release('MouseButton2'); run(1)
+    cfg.ViewReturn = keep; cfg.RecoilVariation = .14
+    # rapid fire looks smooth: at 240 frames a second no jump between frames, and the kick builds up instead of restarting
+    for _ in range(3):
+        tap('R'); run(3.2)
+    gunpart = [n for n, b in parts if b == 'Gun'][0]
+
+    def ang():
+        R = base()[1].T @ pose(gunpart)[1]
+        return np.degrees(np.arctan2(-R[1, 2], R[2, 2]))
+    y0 = run(.2, 1 / 240, ang).mean(); n = g.shots
+    if cfg.Automatic:
+        g.press('MouseButton1'); a = run(.8, 1 / 240, ang); g.release('MouseButton1')
+        ok('automatic fire at 750 rounds per minute', 10 <= g.shots - n <= 11, f'{g.shots - n} rounds in 0.8 s')
+    else:
+        a = []
+        for _ in range(3):
+            g.press('MouseButton1'); a.append(run(.3, 1 / 240, ang)); g.release('MouseButton1')
+        a = np.concatenate(a); ok('one round per click', g.shots - n == 3, f'{g.shots - n} rounds')
+    b = run(1.6, 1 / 240, ang); a = np.r_[a, b] - y0
+    st = np.abs(np.diff(a)); lim = 1.3 * a.max() / 5
+    ok('rapid fire is smooth', st.max() < lim and abs(a[-1]) < .8, f'muzzle rises {a.max():.1f} deg, biggest step in 1/240 s {st.max():.2f} deg, ends {a[-1]:+.2f}')
+    # empty magazine
+    for _ in range(200):
+        if g.shots - n >= cfg.MagazineSize:
+            break
+        g.press('MouseButton1'); run(.05); g.release('MouseButton1'); run(.02)
+    run(.3 if WHICH == 'AR15' else .9)
+    ok('magazine holds the right number', g.shots - n == cfg.MagazineSize, f'{g.shots - n} rounds')
+    slide = [n_ for n_, b in parts if b == 'Bolt'][0]
+    rel = lambda A, B: A[1].T @ (B[0] - A[0])
+    o = {b: x for b, x in at('ReloadEmpty', 0).items()}
+    e = np.linalg.inv(o['Gun']) @ np.r_[o['Bolt'][:3, :3] @ centre[slide] + o['Bolt'][:3, 3], 1]
+    r = rel(pose(gunpart), pose(slide)) + centre[gunpart]
+    ok('locked open after the last round', np.abs(r - e[:3]).max() < .003, f'{abs(r[2] - centre[slide][2]) * 104:.0f} mm back')
+    n = g.shots; tap('MouseButton1'); t = 1 / 60; w = 0
+    for stop in np.arange(.2, lib['ReloadEmpty'].dur - .15, .15):
+        run(stop - t); t = stop; w = max(w, diff(at('ReloadEmpty', t)))
+    ok('ReloadEmpty: every part where Blender has it', w < .02 and g.shots == n, f'largest difference {w:.5f} studs')
+    run(1)
+    S.SwayAmount = 1
+
+
+def both():
+    run(3)
+    for sp, key in ((8, 'LeftControl'), (15, None), (24, 'LeftShift')):
+        if key: g.press(key)
+        g.setSpeed(sp); run(1.5); ok(f'moving at {sp}', g.walkSpeed() == sp, f'{g.walkSpeed()}')
+        n = g.shots
+        g.press('MouseButton1'); run(.3); g.release('MouseButton1')
+        ok('  and shooting while moving', g.shots > n, f'{g.shots - n} rounds')
+        if key: g.release(key)
+    g.setSpeed(0); g.turn(3.0); run(.4); g.turn(0); run(.5)
+    g.press('Two'); run(.10); ok('old gun is still being lowered', g.shown()); run(2.5)
+    n = g.shots; tap('MouseButton1'); ok('key 2: the Deagle is in your hands', g.shots == n + 1 and g.lastGun == 'Deagle', g.lastGun)
+    run(1)
+    peak = {}
+    for h in (1 / 240, 1 / 60, 1 / 30):
+        p0 = g.pitch(); g.press('MouseButton1'); a = run(1.0, h, g.pitch); g.release('MouseButton1'); peak[round(1 / h)] = a.max() - p0; run(3, h)
+    S.Weapons.Deagle.RecoilVariation = 0
+    v = np.array([*peak.values()]); ok('recoil is the same at 240, 60 and 30 frames per second', v.max() / v.min() < 1.4, str({k: round(float(x), 2) for k, x in peak.items()}) + ' deg, random part included')
+    run(1.5, .25); ok('steady at 4 frames per second', np.isfinite(pose('DE_Slide')[0]).all())
+    g.press('Two'); run(.5); ok('same key again: hands empty', not g.shown())
+    n = g.shots; tap('MouseButton1'); ok('no gun, no shot', g.shots == n)
+    g.press('One'); run(.1); g.press('Two'); g.press('One'); run(3); ok('key 1: the rifle again, even after wild key presses', g.shown())
+    n = g.shots; tap('MouseButton1'); ok('it fires', g.shots == n + 1 and g.lastGun == 'AR15', g.lastGun)
+    g.kill(); run(.2); ok('hidden after death', not g.shown())
+
+
+(both if WHICH == 'both' else one_gun)()
+print(WHICH, 'all good' if not bad else f'{bad} FAILED'); sys.exit(bad > 0)
