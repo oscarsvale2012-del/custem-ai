@@ -6,7 +6,7 @@ sc = bpy.context.scene; r = sc.render
 r.resolution_x, r.resolution_y, r.resolution_percentage = w, w * 9 // 16, 100
 sc.cycles.samples = s
 r.image_settings.file_format, r.image_settings.color_mode, r.image_settings.compression = 'PNG', 'RGB', 30
-r.motion_blur_shutter = .5 * st
+r.motion_blur_shutter = .5 * min(st, 2)                # half of the time between two film frames
 for f in range(a, b + 1, st):
     p = os.path.join(out, f'{f:05d}.png')
     if os.path.exists(p):

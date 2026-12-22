@@ -1,7 +1,8 @@
 """python scene.py gun.blend texture_dir out.blend  ->  rig + actions + preview corridor + bodycam camera"""
 import bpy, sys, os, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import rig, world, anim
+import rig, world
+anim = rig.anim
 
 
 def main(gun_blend, tex, out):

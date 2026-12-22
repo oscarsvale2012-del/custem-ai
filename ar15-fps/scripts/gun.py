@@ -1,11 +1,18 @@
 """Build the gun, unwrap it, bake the textures:  python gun.py work_dir texture_dir [size] [set,set]"""
 import bpy, sys, os, math, time, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import kit, rifle, mats
+import kit, mats
+rifle = mats.SRC                                          # the gun to build: environment variable GUN = rifle (default) or deagle
 
 NAMES = {('Gun', 'Receiver'): 'AR15_Receiver', ('DustCover', 'Receiver'): 'AR15_DustCover', ('Bolt', 'Receiver'): 'AR15_Bolt', ('Charge', 'Receiver'): 'AR15_ChargingHandle',
          ('Selector', 'Receiver'): 'AR15_Selector', ('Trigger', 'Receiver'): 'AR15_Trigger', ('MagRelease', 'Receiver'): 'AR15_MagRelease', ('BoltCatch', 'Receiver'): 'AR15_BoltCatch',
          ('Gun', 'Handguard'): 'AR15_Handguard', ('Gun', 'Furniture'): 'AR15_Furniture', ('Foregrip', 'Furniture'): 'AR15_Foregrip', ('Mag', 'Magazine'): 'AR15_Magazine', ('Gun', 'Sight'): 'AR15_Sight'}
+
+
+NAMES = getattr(rifle, 'NAMES', NAMES)
+SETS = getattr(rifle, 'SETS', ('Sight', 'Magazine', 'Furniture', 'Receiver', 'Handguard'))
+ALONE = getattr(rifle, 'ALONE', ('Magazine',))
+SIZE = getattr(rifle, 'SIZE', {'Receiver': 2})
 
 
 def op(objs, active=None):
@@ -42,7 +49,7 @@ def make(collection=None):
     everything = [o for o in out.values()]
     for s in sorted({o['set'] for o in out.values()}):
         mine = [o for o in out.values() if o['set'] == s]
-        unwrap(mine, blockers={'Magazine': mine, 'Glass': None}.get(s, everything))
+        unwrap(mine, blockers=mine if s in ALONE else None if s == 'Glass' else everything)
     return out
 
 
@@ -198,15 +205,15 @@ if __name__ == '__main__':
     t = time.time()
     obs = make()
     print('built', round(time.time() - t, 1), {k: len(o.data.polygons) for k, o in obs.items()}, flush=True)
-    for s in ('Sight', 'Magazine', 'Furniture', 'Receiver', 'Handguard'):
+    for s in SETS:
         if only and s not in only:
             continue
         mine = [o for o in obs.values() if o['set'] == s]
-        hide = [o for o in obs.values() if o['set'] != s] if s == 'Magazine' else [obs['AR15_SightGlass']]
-        bake(mine, s, tex, size * (2 if s == 'Receiver' else 1), hide=hide)
-    for s in ('Sight', 'Magazine', 'Furniture', 'Receiver', 'Handguard'):
+        hide = [o for o in obs.values() if o['set'] != s] if s in ALONE else [o for o in obs.values() if o['set'] == 'Glass']
+        bake(mine, s, tex, int(size * SIZE.get(s, 1)), hide=hide)
+    for s in SETS:
         if all(os.path.exists(f'{tex}/{s}_{c}.png') for c in ('color', 'rough', 'metal', 'normal')):
-            m = baked_material('AR15_' + s, s, tex)
+            m = baked_material(s if s.startswith('DE_') else 'AR15_' + s, s, tex)
             for o in obs.values():
                 if o['set'] == s:
                     o.data.materials.clear()

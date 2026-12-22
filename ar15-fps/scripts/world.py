@@ -182,11 +182,9 @@ def fill(rig):
 
 def shots(rig, reel, P, yaw):
     """muzzle flash and ejected cases for every shot in the take"""
-    import anim
-    from mathutils import Matrix
-    from rig import PIVOT
+    from rig import PIVOT, anim
     col = bpy.data.collections['Preview Set']
-    tip = max(v.co.y for v in _rest(rig, 'AR15_Suppressor')) + .004
+    tip = max(v.co.y for v in _rest(rig, anim.FLASH_PART)) + .004
     times = [t for t, e in reel.ev if e == 'shot']
     l = bpy.data.lights.new('MuzzleFlash', 'POINT'); l.color, l.shadow_soft_size = (1, .62, .28), .02
     lo = bpy.data.objects.new('MuzzleFlash', l); on_bone(lo, rig, 'Gun', col)
@@ -216,14 +214,14 @@ def shots(rig, reel, P, yaw):
     S = anim.solve(reel)['Gun']
     prof = [(0, 4.6), (1.2, 4.75), (1.3, 4.2), (2.6, 4.2), (3, 4.75), (36, 4.5), (39, 3.15), (45, 3.15), (45, 2.8), (30, 2.8)]
     seg = 14
-    vv = [(r * math.cos(6.2832 * j / seg) * .001, (y - 22) * .001, r * math.sin(6.2832 * j / seg) * .001) for y, r in prof for j in range(seg)]
+    vv = [(r * anim.CASE[0] * math.cos(6.2832 * j / seg) * .001, (y - 22) * anim.CASE[1] * .001, r * anim.CASE[0] * math.sin(6.2832 * j / seg) * .001) for y, r in prof for j in range(seg)]
     ff = [(i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j) for i in range(len(prof) - 1) for j in range(seg)] + [tuple(range(seg))[::-1]]
     cm = bpy.data.meshes.new('Case'); cm.from_pydata(vv, [], ff); cm.materials.append(br); cm.polygons.foreach_set('use_smooth', [True] * len(ff))
     for q, tm in enumerate(times):
         k = int(round((tm + .040) * anim.FPS))
         y = math.radians(yaw[k]); Rz = np.array([[math.cos(y), -math.sin(y), 0], [math.sin(y), math.cos(y), 0], [0, 0, 1]])
         G = np.eye(4); G[:3, :3] = Rz; G[:3, 3] = P[k]; G = G @ S[k]
-        p0, vel = (G @ np.array([.018, -.052, -.008, 1]))[:3], G[:3, :3] @ np.array([2.3 + .3 * q, -.55, 1.25 - .15 * q])
+        p0, vel = (G @ np.array([*anim.PORT, 1]))[:3], G[:3, :3] @ np.array([2.3 + .3 * q, -.55, 1.25 - .15 * q])
         o = bpy.data.objects.new(f'Case{q}', cm); col.objects.link(o)
         o.rotation_mode = 'XYZ'
         o.scale = (0, 0, 0); o.keyframe_insert('scale', frame=k - 1); o.scale = (1, 1, 1); o.keyframe_insert('scale', frame=k)

@@ -1,6 +1,7 @@
 """Procedural surfaces. Every material exposes base colour, roughness, metalness and normal so it can be baked."""
-import bpy, math
-import decals
+import bpy, math, os, importlib
+SRC = importlib.import_module(os.environ.get('GUN', 'rifle'))
+decals = importlib.import_module(getattr(SRC, 'DECALS', 'decals'))
 
 MM = 1000.0
 
@@ -84,6 +85,11 @@ SURF = dict(
     follower=((.36, .13, .02), .5, 0.0, (.4, .2, .05), .2, (.3, .01), .3),
     emitter=((.30, .010, .008), .14, 0.0, (.3, .02, .02), .1, (.3, .001), .2),
     brass=((.60, .38, .13), .27, 1.0, (.75, .52, .22), .4, (.1, .002), .3),
+    steel=((.505, .50, .49), .31, 1.0, (.70, .70, .69), .50, (.10, .003), .22),
+    steel_frame=((.42, .415, .405), .43, 1.0, (.66, .66, .65), .55, (.13, .013), .50),
+    blk=((.0165, .0165, .0175), .40, .55, (.30, .30, .30), .22, (.12, .006), .45),
+    hogue=((.0125, .0125, .0130), .70, 0.0, (.042, .041, .040), .35, (.45, .016), .9),
+    demag=((.0200, .0200, .0210), .35, .70, (.42, .42, .42), 1.0, (.12, .006), .45),
     copper=((.58, .24, .11), .30, 1.0, (.7, .34, .18), .4, (.1, .002), .3),
 )
 ALIAS = dict(anod_icons='anod_sight', anod_dial='anod_sight', poly_grip='poly', poly_fore='poly')
@@ -97,7 +103,7 @@ def surface(name):
     P = k.vec('SCALE', geo.outputs['Position'], scale=MM)                          # millimetres
     if name == 'poly_fore':
         r = k.n('VectorRotate', rotation_type='X_AXIS')
-        import rifle
+        rifle = SRC
         k.link(P, r.inputs['Vector'])
         r.inputs['Center'].default_value = rifle.FG
         r.inputs['Angle'].default_value = -math.radians(rifle.FORE_TILT)
@@ -120,6 +126,10 @@ def surface(name):
         'poly_fore': (('foreR', Y, Z, ('X', 1, .12)), ('foreL', Y, Z, ('X', -1, .12))),
         'poly': (('clampR', Y, Z, ('X', 1)), ('clampL', Y, Z, ('X', -1))),
         'poly_grip': (('pgripR', Y, Z, ('X', 1, .02)), ('pgripL', Y, Z, ('X', -1, .02))),
+        'steel': (('deslideR', Y, Z, ('X', 1)), ('deslideL', Y, Z, ('X', -1))),
+        'steel_frame': (('deframeR', Y, Z, ('X', 1)), ('deframeL', Y, Z, ('X', -1))),
+        'hogue': (('degripR', Y, Z, ('X', 1, .10)), ('degripL', Y, Z, ('X', -1, .10))),
+        'demag': (('demagR', Y, Z, ('X', 1)), ('demagL', Y, Z, ('X', -1))),
         'mag': (('magR', Y, Z, ('X', 1)), ('magL', Y, Z, ('X', -1))),
     }.get(name, ()):
         u0, u1, v0, v1 = DEC[d]
@@ -157,9 +167,14 @@ def surface(name):
     cav = c_in.outputs[0]
     smudge = k.noise(P, .055, 5, .65)
     # base colour
-    col = k.mix(k.ramp(smudge, .3, .75), tuple(q * .82 for q in base), tuple(q * 1.25 for q in base))
     metalw = me > 0
-    col = k.mix(k.math('MULTIPLY', scr, .38 if metalw else .5), col, tuple(min(1, q * 2.8 + .02) for q in base))
+    bright = name.startswith('steel')
+    lo, hi = (.92, 1.07) if bright else (.82, 1.25)
+    col = k.mix(k.ramp(smudge, .3, .75), tuple(q * lo for q in base), tuple(q * hi for q in base))
+    brush = k.noise(P, 5.5, 4, .72, (1.0, .018, 1.0)) if name == 'steel' else None             # polishing lines along the slide
+    if brush is not None:
+        col = k.mix(k.ramp(brush, .25, .75, 0, .30), col, tuple(q * .72 for q in base))
+    col = k.mix(k.math('MULTIPLY', scr, .22 if bright else .38 if metalw else .5), col, tuple(q * .60 for q in base) if bright else tuple(min(1, q * 2.8 + .02) for q in base))
     col = k.mix(k.math('MULTIPLY', w, .95 if metalw else .6), col, worn)
     dk = tuple(q * .45 for q in base)
     col = k.mix(k.math('MULTIPLY', cav, .55), col, dk)
@@ -171,14 +186,18 @@ def surface(name):
         ht = k.math('MULTIPLY', k.ramp(Y, 540, 592), k.ramp(big, .25, .6))
         col = k.mix(k.math('MULTIPLY', ht, .55), col, (.062, .045, .040))
         col = k.mix(k.ramp(Y, 583, 588.5), col, (.020, .019, .018))
+    if bright and cut is not None:                                                      # engraving holds dark residue
+        col = k.mix(k.math('MULTIPLY', cut, .86), col, (.030, .028, .026))
     if paint is not None:
-        pc = k.mix(k.ramp(X, .1, .2), (.62, .035, .028), (.62, .035, .028)) if name == 'anod_dial' else (.66, .66, .63)
+        pc = k.mix(k.ramp(Y, -50.5, -49.5), (.50, .012, .010), (.72, .72, .70)) if name == 'steel' else k.mix(k.ramp(X, .1, .2), (.62, .035, .028), (.62, .035, .028)) if name == 'anod_dial' else (.66, .66, .63)
         col = k.mix(k.math('MULTIPLY', paint, k.ramp(k.math('ADD', mid, k.math('MULTIPLY', fine, .35)), .40, .56, .35, .95)), col, pc)
     # roughness / metalness
-    rg = k.math('ADD', ro - .07, k.math('MULTIPLY', smudge, .16))
+    rg = k.math('ADD', ro - (.035 if bright else .07), k.math('MULTIPLY', smudge, .08 if bright else .16))
     rg = k.math('SUBTRACT', rg, k.math('MULTIPLY', k.ramp(k.noise(P, .033, 3), .52, .72), .07))            # polished by hands
     rg = k.mixf(k.math('MULTIPLY', scr, .5), rg, ro * .75)
-    rg = k.mixf(w, rg, .34 if metalw else ro * .8)
+    if brush is not None:
+        rg = k.math('ADD', rg, k.math('MULTIPLY', k.math('SUBTRACT', brush, .5), .22))
+    rg = k.mixf(w, rg, .24 if bright else .34 if metalw else ro * .8)
     rg = k.mixf(dn, rg, .9)
     mt = k.mixf(w, me, 1.0) if metalw else 0.0
     if metalw:
@@ -188,13 +207,15 @@ def surface(name):
             rg = k.mixf(paint, rg, .6)
     # relief, in millimetres
     g1 = k.math('MULTIPLY', k.noise(P, 1 / gs, 2, .6), gd)
-    if name.startswith('poly') or name == 'rubber':
+    if brush is not None:
+        g1 = k.math('ADD', g1, k.math('MULTIPLY', brush, .010))
+    if name.startswith('poly') or name in ('rubber', 'hogue'):
         vo = k.n('TexVoronoi', feature='SMOOTH_F1'); k.link(P, vo.inputs['Vector']); vo.inputs['Scale'].default_value = 1 / (gs * 2.0)
         g1 = k.math('SUBTRACT', g1, k.math('MULTIPLY', vo.outputs[0], gd * 1.3))
     hgt = k.math('SUBTRACT', g1, k.math('MULTIPLY', scr, .012))
     if cut is not None:
         hgt = k.math('SUBTRACT', hgt, k.math('MULTIPLY', cut, .16 if name != 'poly_grip' else .30))
-        hgt = k.math('ADD', hgt, k.math('MULTIPLY', raised, .34))
+        hgt = k.math('ADD', hgt, k.math('MULTIPLY', raised, .34 if name != 'hogue' else .42))
     bp = k.n('Bump'); bp.inputs['Strength'].default_value = 1.0; bp.inputs['Distance'].default_value = .001
     k.link(hgt, bp.inputs['Height']); k.link(bv.outputs[0], bp.inputs['Normal'])
     pr = k.n('BsdfPrincipled'); out = k.n('OutputMaterial'); em = k.n('Emission')

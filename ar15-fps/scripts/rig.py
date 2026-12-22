@@ -3,14 +3,14 @@ Armature "Viewmodel" with R6 names (HumanoidRootPart, Torso, Head, Right Arm, Le
 import bpy, sys, os, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Matrix
-import anim, r6arms, gun, glass, rifle
+import importlib
+import r6arms, gun, glass
+anim = importlib.import_module({'deagle': 'deagle_anim'}.get(os.environ.get('GUN'), 'anim'))
 
 W, L = r6arms.W * .001, r6arms.L * .001
-PIVOT = {'CameraBone': (0, 0, 0), 'Gun': anim.PIV, 'Right Arm': (0, .25 * L, 0), 'Left Arm': (0, .25 * L, 0), 'Mag': anim.MC, 'Bolt': (0, -.09, 0), 'Charge': (0, -.185, .019), 'Trigger': (0, -.112, -.046),
-         'Selector': (0, -.1475, -.0366), 'MagRelease': (0, -.084, -.040), 'BoltCatch': (-.017, -.077, -.029), 'DustCover': (.0174, -.052, -.0086), 'Foregrip': anim.FG}
-PARENT = {'Torso': 'HumanoidRootPart', 'Head': 'Torso', 'CameraBone': 'HumanoidRootPart', 'Right Arm': 'Torso', 'Left Arm': 'Torso', 'Gun': 'HumanoidRootPart',
-          **{b: 'Gun' for b in ('Mag', 'Bolt', 'Charge', 'Trigger', 'Selector', 'MagRelease', 'BoltCatch', 'DustCover', 'Foregrip')}}
-LEN = {'CameraBone': .06, 'Gun': .30, 'Right Arm': L * .75, 'Left Arm': L * .75, 'Mag': .05, 'Bolt': .06, 'Foregrip': .05}
+PIVOT = anim.PIVOT
+PARENT = {'Torso': 'HumanoidRootPart', 'Head': 'Torso', 'CameraBone': 'HumanoidRootPart', 'Right Arm': 'Torso', 'Left Arm': 'Torso', 'Gun': 'HumanoidRootPart', **{b: 'Gun' for b in anim.MOVING}}
+LEN = {'CameraBone': .06, 'Gun': .30 if anim.PREFIX == 'AR15_' else .15, 'Right Arm': L * .75, 'Left Arm': L * .75, 'Mag': .05, 'Bolt': .06, 'Foregrip': .05}
 STATIC = {'HumanoidRootPart': np.array([0, 0, -.45]), 'Torso': np.array([0, -.03, -.36]), 'Head': np.array([0, -.03, -.06])}
 LENS = anim.LENS
 
@@ -35,7 +35,7 @@ def armature(rest):
     bpy.context.scene.collection.objects.link(o)
     gun.op([o])
     bpy.ops.object.mode_set(mode='EDIT')
-    for b in ['HumanoidRootPart', 'Torso', 'Head', 'CameraBone', 'Right Arm', 'Left Arm', 'Gun', 'Mag', 'Bolt', 'Charge', 'Trigger', 'Selector', 'MagRelease', 'BoltCatch', 'DustCover', 'Foregrip']:
+    for b in ['HumanoidRootPart', 'Torso', 'Head', 'CameraBone', 'Right Arm', 'Left Arm', 'Gun', *anim.MOVING]:
         e = a.edit_bones.new(b)
         e.head, e.tail = (0, 0, 0), (0, LEN.get(b, .03 if b not in STATIC else .1), 0)
         e.matrix = Matrix(rest[b])
@@ -131,7 +131,7 @@ def camera(ob):
 def assemble(gun_blend, tex, showreel=True):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     with bpy.data.libraries.load(gun_blend) as (src, dst):
-        dst.objects = [n for n in src.objects if n.startswith('AR15_')]
+        dst.objects = [n for n in src.objects if n.startswith(anim.PREFIX)]
     parts = [o for o in dst.objects if o]
     sc = bpy.context.scene
     sc.render.fps = anim.FPS
@@ -162,7 +162,8 @@ def assemble(gun_blend, tex, showreel=True):
         o.parent = ob
         md = o.modifiers.new('Viewmodel', 'ARMATURE')
         md.object = ob
-    glass.anchor(ob)
+    if any(o.name == 'AR15_SightGlass' for o in parts):
+        glass.anchor(ob)
     for k in lib.values():
         action(ob, k, rest)
     reel = None

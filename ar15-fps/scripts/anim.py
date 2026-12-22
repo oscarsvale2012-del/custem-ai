@@ -2,8 +2,11 @@
 Every action returns, per frame, the gun pose, the head/camera motion, where the left hand is, and the moving parts.
 Layers: posed keys -> weight and overshoot (springs) -> hits (damped shocks) -> breathing, sway and muscle tremor."""
 import math, numpy as np
-import rifle, r6arms
+import r6arms
 from sight import AXIS_Z
+
+FG_, FORE_TILT = (0, 214, -45.5), 11                     # hinge of the folding grip, as in rifle.py
+MM = .001
 
 FPS = 60
 PIV = np.array([0, -150, -40.]) * .001                    # the gun turns about the right hand
@@ -24,6 +27,9 @@ SHO_R, SHO_L = np.array([.215, .02, -.42]), np.array([-.105, .50, -.860])
 REF_R, REF_L = np.array([.105, .30, -.195]), np.array([.045, .69, -.225])       # where the hands are at rest
 
 
+TRIGGER = (np.array([0, -112, -46]) * .001, -9.0)
+REL_X = -.0032
+CATCH_AT = np.array([-17, -77, -29]) * .001
 LENS = (20.0, 33.0)                                      # hip / aiming on a 36 mm sensor: about 84 and 57 degrees wide
 
 
@@ -142,6 +148,9 @@ class Clip:
         s.catch = np.zeros(s.n)
         s.events = {}
         s.ads = np.zeros(s.n)                  # 0..1, drives depth of field
+        s.lfree, s.lcam = np.zeros(s.n), np.tile([-.22, .40, -.30], (s.n, 1))      # left hand off the gun, swinging freely in camera space
+        if 'Hammer' in MOVING:
+            s.ham = np.zeros(s.n)
 
 
 def loop_clip(name, dur, pose, s=1, trem=1, f=None, gun=None, cam=None, seed=1, wob=0):
@@ -214,20 +223,51 @@ def aim_out():
     return k
 
 
+def gam(t, tau):
+    """smooth push: 0 -> 1 at t = tau -> 0"""
+    x = np.maximum(t, 0) / tau
+    return (x * np.exp(1 - x))[:, None]
+
+
+FIRE = .52                                                # one shot from bang to rest
+
+
+def shot_delta(t, aim):
+    """recoil of one round, starting at t = 0: what it adds to the gun and to the head.
+    Straight back into the shoulder first, then the muzzle rises, dips a little under and settles. Shots simply add up."""
+    s, h = (.60, .80) if aim else (1.0, 1.0)
+    g = gam(t, .024) * np.array([.0006, -.034, .0010, .5, -.6, .1]) * s + gam(t, .056) * np.array([.0008, -.008, .0052, 3.3, -1.6, .75]) * s
+    g += hit(t, 0, np.array([.0005, 0, -.0014, .30, 2.1, .45]) * s, 12.5, 13) + hit(t, .125, np.array([0, .0030, -.0022, -1.1, .7, -.35]) * s, 2.7, 7.5, .03)
+    c = gam(t, .046) * np.array([0, -.0030, .0006, 1.05, .30, -.18]) * h + hit(t, 0, np.array([.0002, 0, .0004, .22, .75, .26]) * h, 14, 14) + hit(t, .12, np.array([0, 0, -.0005, -.32, -.15, .08]) * h, 2.8, 7, .03)
+    w = (1 - mj((t - FIRE * .62) / (FIRE * .38)))[:, None] * (t >= 0)[:, None]
+    return g * w, c * w
+
+
+def cycle(t):
+    """bolt travel and trigger for one round"""
+    b = .064 * np.interp(t, [0, .010, .036, .050, .088, 1], [0, .10, 1, 1, 0, 0])
+    return b * (t >= 0), np.interp(t, [-.03, 0, .09, .17], [0, 1, 1, 0])
+
+
+CLIMB = (.34, .10)
+
+
+def view_climb(t, up=.34, side=0.0):
+    """how far one round pushes the aim itself up; most of it comes back"""
+    x = np.maximum(t, 0)
+    e = (1 - np.exp(-x / .045)) * np.exp(-x / .55)
+    return np.stack([0 * t, 0 * t, 0 * t, up * e, 0 * t, side * e], -1)
+
+
 def fire(aim=False):
-    k = Clip('AimFire' if aim else 'Fire', .34)
-    t = k.t
-    base = ADS if aim else HIP
-    s = .55 if aim else 1.0
-    kick = np.exp(-t / .055) - np.exp(-t / .010)
-    slow = np.exp(-t / .105) - np.exp(-t / .022)
-    k.g = np.tile(base, (k.n, 1)) + np.outer(kick, np.array([.0010, -.026, .0020, 1.2, -1.8, .5]) * s) + np.outer(slow, np.array([.0010, -.010, .0030, 2.4, 1.6, -.6]) * s)
-    k.g += hit(t, .02, np.array([.0006, 0, -.0010, .35, 1.2, .3]) * s, 14, 16)
-    k.c = np.outer(slow, [0, -.002, .0006, .95, .25, -.18]) + hit(t, 0, [0, 0, 0, .28, .55, .22], 17, 17)
-    k.bolt = .064 * np.interp(t, [0, .018, .036, .050, .085, .34], [0, .15, 1, 1, 0, 0])
-    k.trig = np.interp(t, [0, .10, .17, .34], [1, 1, 0, 0])
-    e = mj((.34 - t) / .10)[:, None]
-    k.g, k.c = base + (k.g - base) * e, k.c * e
+    k = Clip('AimFire' if aim else 'Fire', FIRE)
+    base = LIB['AimIdle' if aim else 'Idle']
+    g, c = shot_delta(k.t, aim)
+    k.g, k.c = base.g[0] + g, base.c[0] + c
+    r = cycle(k.t)
+    k.bolt, k.trig = r[:2]
+    if len(r) > 2:
+        k.ham = r[2]
     k.ads[:] = aim
     k.events = dict(shot=0.0)
     return k
@@ -316,10 +356,10 @@ def reload(empty=False):
 
 def finish(k):
     """actions that hand over to Idle or AimIdle start and end exactly on its first frame"""
-    if k.loop:
+    if k.loop or k.name.endswith('Fire'):
         return k
     I = {False: LIB['Idle'], True: LIB['AimIdle']}
-    a, b = {'AimIn': (False, True), 'AimOut': (True, False), 'AimFire': (True, True), 'Equip': (None, False)}.get(k.name, (False, False))
+    a, b = {'AimIn': (False, True), 'AimOut': (True, False), 'Equip': (None, False)}.get(k.name, (False, False))
     t = k.t
     if a is not None:
         w = (1 - mj(t / .12))[:, None]
@@ -345,8 +385,15 @@ def library():
 
 
 # ------------------------------------------------------------------ poses -> bone matrices
-FOLD_DEG = -(90 + rifle.FORE_TILT)
-FG = np.array(rifle.FG) * .001
+FOLD_DEG = -(90 + FORE_TILT)
+FG = np.array(FG_) * .001
+
+
+MOVING = ('Mag', 'Bolt', 'Charge', 'Trigger', 'Selector', 'MagRelease', 'BoltCatch', 'DustCover', 'Foregrip')      # parts that ride on the gun
+
+
+def catch_matrix(c):
+    return about(CATCH_AT, R3(0, -7 * c, 0))
 
 
 def about(p, R):
@@ -360,7 +407,9 @@ def fold_matrix(f):
 def left_point(k, i, G):
     t = k.t[i]
     Mg = G @ mag_matrix(k.mag[i])
-    sp = {'gun': G, 'mag': Mg, 'cam': np.eye(4), 'fold': G @ fold_matrix(k.fold[i]) @ M4(t=FG)}
+    sp = {'gun': G, 'bolt': G @ M4(t=(0, -k.bolt[i], 0)), 'mag': Mg, 'cam': np.eye(4)}
+    if 'Foregrip' in MOVING:
+        sp['fold'] = G @ fold_matrix(k.fold[i]) @ M4(t=FG)
     P = lambda q: (sp[q[1]] @ np.r_[q[2], 1])[:3]
     L = k.left or [(0, 'gun', FORE, 0)]
     if t <= L[0][0]:
@@ -381,6 +430,13 @@ def mag_matrix(m):
     return M4(t=m[:3]) @ about(MC, R3(m[3], m[4], m[5]))
 
 
+# joints for the armature
+PIVOT = {'CameraBone': (0, 0, 0), 'Gun': PIV, 'Right Arm': (0, r6arms.L * .00025, 0), 'Left Arm': (0, r6arms.L * .00025, 0), 'Mag': MC, 'Bolt': (0, -.09, 0), 'Charge': (0, -.185, .019), 'Trigger': (0, -.112, -.046),
+         'Selector': (0, -.1475, -.0366), 'MagRelease': (0, -.084, -.040), 'BoltCatch': (-.017, -.077, -.029), 'DustCover': (.0174, -.052, -.0086), 'Foregrip': FG}
+PREFIX, FLASH_PART, PORT, CASE = 'AR15_', 'AR15_Suppressor', (.018, -.052, -.008), (1.0, 1.0)      # case size against 5.56
+FLASH = 1.0
+
+
 def arm(hand_pt, shoulder, up, reach=.36):
     """rigid R6 arm: the block points from the shoulder to the hand; its end wraps the thing it holds"""
     y = hand_pt - shoulder
@@ -393,13 +449,13 @@ def arm(hand_pt, shoulder, up, reach=.36):
 
 def smooth_left(k, Gs):
     P = np.array([left_point(k, i, Gs[i]) for i in range(k.n)])
-    return P
+    return P * (1 - k.lfree[:, None]) + k.lcam * k.lfree[:, None]
 
 
 def solve(k):
     """bone name -> (n, 4, 4) in camera-neutral space (the head bone carries the camera shake)"""
     n = k.n
-    out = {b: np.tile(np.eye(4), (n, 1, 1)) for b in ('CameraBone', 'Gun', 'Right Arm', 'Left Arm', 'Mag', 'Bolt', 'Charge', 'Trigger', 'Selector', 'MagRelease', 'BoltCatch', 'DustCover', 'Foregrip')}
+    out = {b: np.tile(np.eye(4), (n, 1, 1)) for b in ('CameraBone', 'Gun', 'Right Arm', 'Left Arm') + MOVING}
     G = np.array([gun_matrix(g) for g in k.g])
     LP = smooth_left(k, G)
     lag = np.array([.0, .0, .0])
@@ -409,13 +465,16 @@ def solve(k):
         out['CameraBone'][i] = M4(R3(*k.c[i, 3:]), k.c[i, :3])
         out['Mag'][i] = g @ mag_matrix(k.mag[i])
         out['Bolt'][i] = g @ M4(t=(0, -k.bolt[i], 0))
-        out['Charge'][i] = g
-        out['Trigger'][i] = g @ about(np.array([0, -112, -46]) * .001, R3(-9 * k.trig[i], 0, 0))
-        out['Selector'][i] = g
-        out['MagRelease'][i] = g @ M4(t=(-.0032 * k.rel[i], 0, 0))
-        out['BoltCatch'][i] = g @ about(np.array([-17, -77, -29]) * .001, R3(0, -7 * k.catch[i], 0))
-        out['DustCover'][i] = g
-        out['Foregrip'][i] = g @ fold_matrix(k.fold[i])
+        out['Trigger'][i] = g @ about(TRIGGER[0], R3(TRIGGER[1] * k.trig[i], 0, 0))
+        out['MagRelease'][i] = g @ M4(t=(REL_X * k.rel[i], 0, 0))
+        out['BoltCatch'][i] = g @ catch_matrix(k.catch[i])
+        for b in ('Charge', 'Selector', 'DustCover'):
+            if b in out:
+                out[b][i] = g
+        if 'Foregrip' in out:
+            out['Foregrip'][i] = g @ fold_matrix(k.fold[i])
+        if hasattr(k, 'ham'):
+            out['Hammer'][i] = g @ about(HAMMER_AT, R3(-HAMMER_DEG * k.ham[i], 0, 0))
         gr = g[:3, :3]
         rp = (g @ np.r_[R_HAND, 1])[:3]
         shr = SHO_R + (rp - REF_R) * .55                       # the shoulder gives a little
@@ -453,33 +512,35 @@ def solve(k):
 
 
 # ------------------------------------------------------------------ one continuous take for the preview
+PLAN = GUNS = None
+
+
 def showreel():
     """blend the library into one shot. Returns a Clip plus the walking path of the player"""
     L = library()
-    plan = [('Equip', None), ('Idle', 1.3), ('Walk', 1.7), ('Run', 2.0), ('Sprint', 2.7), ('Idle', .75), ('AimIn', None), ('AimIdle', 1.7), ('AimFire', None), ('AimFire', None), ('AimFire', None), ('AimIdle', .7), ('AimOut', None), ('Reload', None), ('Idle', .8)]
+    plan = PLAN or [('Equip', None), ('Idle', 1.3), ('Walk', 1.7), ('Run', 2.0), ('Sprint', 2.7), ('Idle', .55), ('Burst', .85), ('AimIn', None), ('AimIdle', 1.25), ('AimBurst', 2.15), ('AimOut', None), ('Reload', None), ('Idle', .8)]
+    guns = GUNS or dict(Burst=[0, .08, .16], AimBurst=[0, .30, .60, 1.0, 1.08, 1.16, 1.24, 1.32])        # seconds: a short burst from the hip; three aimed shots and full auto
     xf = {('Idle', 'Walk'): .30, ('Walk', 'Run'): .34, ('Run', 'Sprint'): .36, ('Sprint', 'Idle'): .42}
     speed = dict(Idle=0, Walk=1.35, Run=3.1, Sprint=5.2)
     segs, t = [], 0.0
     for name, d in plan:
         d = d or L[name].dur
-        if name == 'AimFire' and d > .13:
-            d = .135 if segs and len([s for s in segs if s[0] == 'AimFire']) < 2 else d
         segs.append((name, t, d))
         t += d
     k = Clip('Showreel', t)
-    fields = ('g', 'c', 'mag', 'fold', 'bolt', 'trig', 'rel', 'catch', 'ads')
+    fields = ('g', 'c', 'mag', 'fold', 'bolt', 'trig', 'rel', 'catch', 'ads', 'lfree', 'lcam') + (('ham',) if 'Hammer' in MOVING else ())
     data = {f: np.zeros_like(getattr(k, f), float) for f in fields}
     v = np.zeros(k.n)
     lp = np.zeros((k.n, 3))
-    lkeys, ev = [], []
+    lkeys, ev, extra = [], [], []
     prev = None
     for j, (name, t0, d) in enumerate(segs):
-        s = L[name]
+        s = L[name] if name in L else L['AimIdle' if 'Aim' in name else 'Idle']
         i0, i1 = int(round(t0 * FPS)), min(k.n, int(round((t0 + d) * FPS)) + 1)
         h = xf.get((segs[j - 1][0], name), .0) if j else 0
         for i in range(i0, i1):
             u = (i - i0)
-            q = u % (s.n - 1) if s.loop else min(u, s.n - 1)
+            q = (i if name in ('Idle', 'AimIdle', 'Burst', 'AimBurst') else u) % (s.n - 1) if s.loop else min(u, s.n - 1)
             w = mj((i - i0) / (h * FPS)) if h else 1.0
             for f in fields:
                 val = getattr(s, f)[q]
@@ -489,11 +550,24 @@ def showreel():
                     val = getattr(p, f)[pq] * (1 - w) + val * w
                 data[f][i] = val
             v[i] = speed.get(name, 0) * w + (speed.get(segs[j - 1][0], 0) * (1 - w) if j else 0)
+        for n_, a in enumerate(guns.get(name, ())):
+            ts = t0 + a
+            tt = k.t - ts
+            g_, c_ = shot_delta(tt, 'Aim' in name)
+            v_ = .88 + .24 * ((n_ * 7 + 3) % 5) / 4                                    # no two rounds alike
+            extra.append((g_ * v_ * [1, 1, 1, 1, 1 - .5 * (n_ % 2), 1 - 1.3 * (n_ % 2)], c_ * v_ + view_climb(tt, CLIMB[0], CLIMB[1] * (-1) ** n_), *cycle(tt)))
+            ev.append((ts, 'shot'))
         if s.left:
             lkeys += [(a + t0, *r) for a, *r in s.left]
         ev += [(t0 + a, e) for e, a in s.events.items()]
     for f in fields:
         setattr(k, f, data[f])
+    for g_, c_, b_, t_, *h_ in extra:
+        k.g += g_
+        k.c += c_
+        k.bolt, k.trig = np.maximum(k.bolt, b_), np.maximum(k.trig, t_)
+        if h_:
+            k.ham = np.maximum(k.ham, h_[0])
     k.left = lkeys
     from scipy.ndimage import gaussian_filter1d as gf
     k.path = np.cumsum(gf(v, 7)) / FPS
@@ -501,11 +575,11 @@ def showreel():
     stop = next(s for s in segs[5:] if s[0] == 'Idle')[1]
     k.g += hit(k.t, stop + .16, [.003, .010, -.007, -2.0, 1.8, 1.2], 2.6, 4.2)                # body weight arrives when the feet stop
     k.c += hit(k.t, stop + .12, [0, .004, -.004, -1.3, .7, .2], 2.3, 4.0)
-    k.segs, k.ev = segs, ev
+    k.segs, k.ev = segs, sorted(ev)
     return k
 
 
-if __name__ == '__main__':
+def report():
     import time
     t = time.time()
     L = library()
@@ -529,3 +603,7 @@ if __name__ == '__main__':
                     vis[a[0]] = max(vis.get(a[0], 0), int(((p[:, 1] > .01) & (np.abs(p[:, 0]) < p[:, 1] * hx) & (np.abs(p[:, 2]) < p[:, 1] * hz)).sum()))
         print(f'{k.name:12s} {k.dur:5.2f}s frames {k.n:4d}  biggest step {jump:5.1f} mm {wb} @{st[wb].argmax() / FPS:.2f}s  loop gap {seam:.1e}  arm-end visible in {vis} frames')
     print('showreel', [(a, round(b, 2)) for a, b, c in S.segs], 'distance', round(S.path[-1], 1), 'm', round(time.time() - t, 1), 's')
+
+
+if __name__ == '__main__':
+    report()
