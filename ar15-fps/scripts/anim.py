@@ -238,8 +238,8 @@ def equip():
     k = Clip('Equip', 2.35)
     t = k.t
     up = np.array([.108, .315, -.080, 21.0, -15.0, 11.0])
-    present = np.array([.084, .335, -.140, 1.0, 13.0, 9.0])
-    tgt = keys(t, [(0, STOW), (.06, STOW), (.24, STOW * .55 + up * .45 + [.015, 0, .02, 6, -10, 5]), (.42, up), (.62, up + [-.004, .006, .003, -3, 4, 0]), (.84, present), (1.10, present + [0, .004, .002, 1, 2, .5]),
+    present = np.array([.084, .335, -.165, -2.5, 13.0, 9.0])
+    tgt = keys(t, [(0, STOW), (.06, STOW), (.24, STOW * .55 + up * .45 + [.015, 0, .02, 6, -10, 5]), (.40, up), (.52, up + [-.004, .006, -.004, -4, 5, 0]), (.76, present), (1.10, present + [0, .004, .002, 1, 2, .5]),
                    (1.22, present + [0, .012, .004, 1.5, 0, 0]), (1.38, HIP + [0, -.010, -.004, -.8, 1, 0]), (1.60, HIP), (2.35, HIP)])
     g, c = human(t, 1.0, 2.0, 71)
     ramp = mj(t / .3)[:, None]
@@ -444,7 +444,7 @@ def solve(k):
     from scipy.ndimage import maximum_filter1d, gaussian_filter1d
     need = np.array([next((w for w in np.arange(0, 3.01, .1) if not shows(i, w)), 3.0) for i in range(n)])
     md = 'wrap' if k.loop else 'nearest'
-    need = gaussian_filter1d(maximum_filter1d(need, 31, mode=md), 6, mode=md)
+    need = gaussian_filter1d(maximum_filter1d(need, 17, mode=md), 5, mode=md)
     for i in range(n):
         out['Left Arm'][i] = left(i, need[i])
     if k.loop:

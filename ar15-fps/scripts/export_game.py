@@ -1,6 +1,6 @@
 """Everything the game needs:  python export_game.py gun.blend texture_dir out_dir [data|all]
   data : Rig + animation clips as Roblox modules, bundled with the scripts into AR15_FPS.rbxmx
-  all  : the same plus AR15_Viewmodel.glb / .fbx, AR15_Rig_Animated.fbx and 2048 px textures"""
+  all  : the same plus AR15_Viewmodel.glb / .fbx, AR15_Rig_Animated.fbx and the textures"""
 import bpy, sys, os, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Matrix
@@ -120,16 +120,18 @@ def main():
     print('rbxmx', size // 1024, 'KB, longest clip module', big, len(clips[big]), 'characters')
     if mode != 'all':
         return
-    # small textures for upload
+    import tempfile
+    small = tempfile.mkdtemp()
     td = os.path.join(out, 'textures'); os.makedirs(td, exist_ok=True)
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = None
     for s in ('Receiver', 'Handguard', 'Furniture', 'Magazine', 'Sight', 'Arms'):
         for ch in ('color', 'rough', 'metal', 'normal'):
             i = Image.open(os.path.join(tex, f'{s}_{ch}.png')); i = i.convert('L' if ch in ('rough', 'metal') else 'RGB')
-            if i.width > 2048:
-                i = i.resize((2048, 2048), Image.LANCZOS)
             i.save(os.path.join(td, f'{s}_{ch}.png'), optimize=True)
+            if i.width > 2048:                         # the receiver is 4096; the 3D file carries it at 2048
+                i = i.resize((2048, 2048), Image.LANCZOS)
+            i.save(os.path.join(small, f'{s}_{ch}.png'))
     mats = {}
     for o in obs + [ra, la]:
         s = o.get('set') if o['bone'] not in ('Right Arm', 'Left Arm') else 'Arms'
@@ -140,20 +142,17 @@ def main():
             o.data.materials.append(g)
         else:
             if s not in mats:
-                mats[s] = game_material('AR15_' + s, s, td)
+                mats[s] = game_material('AR15_' + s, s, small)
             o.data.materials.append(mats[s])
         scaled(o, S)                                   # one unit = one stud
     ra.location, la.location = (1.6, 0, -1), (-1.6, 0, -1)
     bpy.context.view_layer.update()
     gun.op(obs + [ra, la])
     bpy.ops.export_scene.gltf(filepath=os.path.join(out, 'AR15_Viewmodel.glb'), use_selection=True, export_apply=True, export_tangents=True, export_image_format='JPEG', export_image_quality=95, export_animations=False, export_yup=True)
-    bpy.ops.export_scene.fbx(filepath=os.path.join(out, 'AR15_Viewmodel.fbx'), use_selection=True, axis_forward='-Z', axis_up='Y', apply_scale_options='FBX_SCALE_ALL', bake_space_transform=True, use_tspace=True, path_mode='RELATIVE', bake_anim=False, object_types={'MESH'})
+    bpy.ops.export_scene.fbx(filepath=os.path.join(out, 'AR15_Viewmodel.fbx'), use_selection=True, axis_forward='-Z', axis_up='Y', apply_scale_options='FBX_SCALE_ALL', bake_space_transform=True, use_tspace=True, path_mode='STRIP', bake_anim=False, object_types={'MESH'})
     # skinned version with every clip as a take, for Blender, Unity, Unreal or Roblox's own animation importer
     ob, cam, lib, _ = rig.assemble(gb, tex, showreel=False)
     keep = [o for o in bpy.data.objects if o.type == 'MESH']
-    for o in keep:
-        for q in o.data.materials:
-            pass
     ob.scale = (S,) * 3
     bpy.context.view_layer.update()
     gun.op([*keep, ob])
