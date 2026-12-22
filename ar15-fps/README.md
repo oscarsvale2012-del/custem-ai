@@ -1,51 +1,66 @@
-# AR-15 first-person kit (Roblox R6)
+# First-person guns for Roblox R6: AR-15 and Deagle
 
-The rifle from the photos (reflex sight, suppressor, folding foregrip) with textures, an R6 first-person rig, a
-first-person camera and 12 animations.
+Two guns made from the photos, each with its own textures, sounds, R6 first-person arms, first-person camera and 12 animations:
+
+* **AR-15** with reflex sight, suppressor and folding foregrip
+* **Deagle** in stainless steel, with the ported barrel and black rubber grips
 
 | File | What it is |
 |---|---|
-| `preview.mp4` | the whole thing in motion, through the first-person bodycam |
-| `renders/` | close-ups of the rifle and views through the first-person camera |
-| `ar15_fps.blend` | the full Blender scene: rig, camera, animations, preview corridor (Blender 5.3 or newer) |
-| `roblox/AR15_Viewmodel.glb` | the 3D model for Roblox Studio (`.fbx` is the same without textures) |
-| `roblox/AR15_FPS.rbxmx` | the scripts and animations for Roblox Studio |
+| `preview_ar15.mp4`, `preview_deagle.mp4` | both guns in motion, through the first-person bodycam |
+| `renders/` | close-ups and views through the first-person camera |
+| `ar15_fps.blend`, `deagle_fps.blend` | the full Blender scenes: rig, camera, animations, preview corridor (Blender 5.3 or newer) |
+| `roblox/AR15_Viewmodel.glb`, `roblox/Deagle_Viewmodel.glb` | the 3D models for Roblox Studio (`.fbx` is the same without textures) |
+| `roblox/FPS_Guns.rbxmx` | the scripts and animations of both guns for Roblox Studio |
 | `roblox/textures/` | colour, roughness, metalness and normal maps |
-| `roblox/sounds/` | shot, reload, grip and cloth sounds, made from scratch |
-| `roblox/AR15_Rig_Animated.fbx` | the skinned rig with every clip, for other programs |
+| `roblox/sounds/` | shots, reloads, slide and cloth sounds, made from scratch |
+| `roblox/*_Rig_Animated.fbx` | the skinned rigs with every clip, for other programs |
 
-## Put it in your game
+## Put them in your game
 
-1. In Roblox Studio: **Import 3D** and choose `AR15_Viewmodel.glb`. Leave the sizes alone, the script sets the exact sizes itself.
-2. Name the imported model `AR15_Viewmodel` and drag it into **ReplicatedStorage**.
-3. Right-click **ReplicatedStorage**, *Insert from File*, choose `AR15_FPS.rbxmx`.
+1. In Roblox Studio: **Import 3D** and choose `AR15_Viewmodel.glb`. Leave the sizes alone, the script sets the exact sizes itself. Do the same with `Deagle_Viewmodel.glb`.
+2. Name the imported models `AR15_Viewmodel` and `Deagle_Viewmodel` and drag them into **ReplicatedStorage**.
+3. Right-click **ReplicatedStorage**, *Insert from File*, choose `FPS_Guns.rbxmx`.
 4. In **Game Settings > Avatar** choose **R6**. Press **Play**.
 
-Right mouse aims, left mouse fires, `R` reloads, `Shift` sprints, `Ctrl` walks, `1` puts the rifle away and pulls it out again.
+| Key | |
+|---|---|
+| `1` / `2` | AR-15 / Deagle (the same key again puts it away) |
+| Right mouse / left mouse | aim / fire |
+| `R` | reload |
+| `Shift` / `Ctrl` | sprint / walk |
 
-Everything you may want to change (speeds, zoom, blur, dot colour, ammo, bodycam look, your own character's arms) is in
-the `Settings` module. If the rifle points backwards after importing, set `Flip = true` there. To hear the sounds, upload the files
-from `sounds/` and paste their ids into `Settings`. `AR15_FPS > Shot` is a BindableEvent that fires `(origin, direction)` for every
-round: connect your damage code to it, and check hits on the server.
+Everything you may want to change is in the `Settings` module: speeds, zoom, blur, dot colour, ammo, bodycam look, your own character's
+arms, and for each gun how hard it kicks (`Recoil`), how far it pushes your aim (`ViewKick`) and how much of that comes back (`ViewReturn`).
+If a gun points backwards after importing, set `Flip = true` there. To hear the sounds, upload the files from `sounds/` and paste their
+ids into `Settings`. `FPS_Guns > Shot` is a BindableEvent that fires `(origin, direction, gun name)` for every round: connect your damage
+code to it, and check hits on the server.
 
 ## Animations
 
-`Equip` (pull-out, the grip snaps open), `Idle`, `Walk`, `Run`, `Sprint`, `AimIn`, `AimIdle`, `AimOut`, `Fire`, `AimFire`, `Reload`,
-`ReloadEmpty` (ends with the bolt release). In Blender: select the rig `Viewmodel` and pick one in the Action editor. `Showreel` is the take in the preview.
+`Equip`, `Idle`, `Walk`, `Run`, `Sprint`, `AimIn`, `AimIdle`, `AimOut`, `Fire`, `AimFire`, `Reload`, `ReloadEmpty`. In Blender: select the
+rig `Viewmodel` and pick one in the Action editor. `Showreel` is the take in the preview.
+
+## Recoil
+
+`Fire` and `AimFire` hold one shot from bang to rest. The game does not simply play them: it adds the movement of every single round to
+whatever the hands are doing. So you can shoot while walking, aiming or in full auto, the kicks build up, and everything settles smoothly.
+The aim climbs as well and comes back down. If you pull the mouse down against it, it does not dip afterwards.
 
 ## Good to know
 
-* The scripts were tested outside Roblox against a small stand-in (`tests/run.py`): every part lands where Blender puts it. They have **not** been run in Roblox Studio yet.
+* The scripts were tested outside Roblox against a small stand-in (`tests/run.py`): every part lands where Blender puts it, also during recoil. They have **not** been run in Roblox Studio yet.
 * The red dot is a real reflex dot: it is drawn where the aiming line crosses the glass, so it stays on the target when the gun moves, and leaves the glass when your eye is off-axis.
-* Every mesh stays below Roblox's limit of 20,000 triangles; the rifle is about 87,000 in total.
-* The markings (LEGEND ARMS CO., TAC-FOLD, REFLEX 1X) are invented on purpose instead of real brands.
+* Every mesh stays below Roblox's limit of 20,000 triangles. In total the rifle has about 87,000 and the Deagle about 26,000.
+* The markings (LEGEND ARMS CO., LEGEND FORCE PISTOL, TAC-FOLD, REFLEX 1X) are invented on purpose instead of real brands.
 
 ## Build it again
 
 ```
-python scripts/gun.py    work textures 2048        # model, unwrap, bake
-python scripts/r6arms.py work textures             # arms
-python scripts/scene.py  work/gun.blend textures ar15_fps.blend
+python scripts/gun.py    work textures 2048                 # model, unwrap, bake (GUN=deagle in front of a command does the Deagle)
+python scripts/r6arms.py work textures                      # arms
+python scripts/bake_world.py corridor 4096                  # preview corridor with its light baked in
+python scripts/scene.py  work/gun.blend textures ar15_fps.blend corridor
 python scripts/export_game.py work/gun.blend textures roblox
-python tests/run.py
+python tests/run.py AR15 ; python tests/run.py Deagle ; python tests/run.py both
 ```

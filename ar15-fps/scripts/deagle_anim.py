@@ -32,7 +32,8 @@ A.CATCH_AT, A.REL_X = mm(0, Y(1425), Z(1140)), .0018
 A.catch_matrix = lambda c: A.about(A.CATCH_AT, A.R3(-4.5 * c, 0, 0))
 A.PIVOT = {'CameraBone': (0, 0, 0), 'Gun': A.PIV, 'Right Arm': (0, r6arms.L * .00025, 0), 'Left Arm': (0, r6arms.L * .00025, 0), 'Mag': A.MC, 'Bolt': (0, -.04, 0), 'Hammer': A.HAMMER_AT, 'Trigger': A.TRIGGER[0],
            'MagRelease': mm(0, Y(1477), Z(1318)), 'BoltCatch': A.CATCH_AT}
-A.PREFIX, A.FLASH_PART, A.PORT, A.CASE, A.FLASH = 'DE_', 'DE_Barrel', (.006, .012, .014), (1.45, .74), 3.2
+A.PREFIX, A.FLASH_PART, A.PORT, A.CASE, A.FLASH = 'DE_', 'DE_Barrel', (.006, .012, .014), (1.45, .74), 4.5
+A.JETS = [((0, 0, 0), (0, 1, 0), 2.4), ((-.013, -.016, .012), (-.6, .3, 1), .95), ((.013, -.016, .012), (.6, .3, 1), .95)]
 A.FIRE = .84
 A.WEAPON, A.AIM_DIR = 'Deagle', (0, math.cos(TH), math.sin(TH))
 A.FOCUS = (14.0, .62)                                                   # iron sights: the eye is on the front blade

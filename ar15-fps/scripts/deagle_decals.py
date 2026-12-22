@@ -10,7 +10,7 @@ def slide(sgn):
     d = D(-95, 160, -30, 17) if sgn > 0 else D(160, -95, -30, 17)
     d.text(43, -17.6, 'LEGEND FORCE PISTOL' if sgn < 0 else 'LEGEND ARMS CO.', 4.3, (1,), 'Inter-Medium')
     d.text(43, -22.6, 'BODYCAM DIVISION' if sgn < 0 else 'CAL. .50 MAGNUM', 4.0, (1,), 'Inter-Medium')
-    d.text(138.6, -18.4, '.50 LE', 4.7, (1,), 'Inter-SemiBold')
+    d.text(138.4, -18.2, '.50 LE', 5.6, (1,), 'Inter-Medium')
     d.text(Y(1661), Z(972), 'S', 3.4, (0, 1), 'Inter-Bold')
     d.circ(Y(1707), Z(973), 1.15, None, (0, 1))
     return d

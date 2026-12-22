@@ -434,7 +434,7 @@ def mag_matrix(m):
 PIVOT = {'CameraBone': (0, 0, 0), 'Gun': PIV, 'Right Arm': (0, r6arms.L * .00025, 0), 'Left Arm': (0, r6arms.L * .00025, 0), 'Mag': MC, 'Bolt': (0, -.09, 0), 'Charge': (0, -.185, .019), 'Trigger': (0, -.112, -.046),
          'Selector': (0, -.1475, -.0366), 'MagRelease': (0, -.084, -.040), 'BoltCatch': (-.017, -.077, -.029), 'DustCover': (.0174, -.052, -.0086), 'Foregrip': FG}
 PREFIX, FLASH_PART, PORT, CASE = 'AR15_', 'AR15_Suppressor', (.018, -.052, -.008), (1.0, 1.0)      # case size against 5.56
-FLASH = 1.0
+FLASH, JETS = 1.0, [((0, 0, 0), (0, 1, 0), 1.0)]          # brightness of the shot; tongues of fire: position from the muzzle, direction, size
 WEAPON, AIM_DIR = 'AR15', (0, 1, 0)                   # the line of sight in gun space
 FOCUS = (14.0, 14.0)                                    # metres, from the hip and aiming
 

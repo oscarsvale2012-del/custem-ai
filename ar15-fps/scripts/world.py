@@ -245,28 +245,49 @@ def shots(rig, reel, P, yaw):
     col = bpy.data.collections['Preview Set']
     tip = max(v.co.y for v in _rest(rig, anim.FLASH_PART)) + .004
     times = [t for t, e in reel.ev if e == 'shot']
-    l = bpy.data.lights.new('MuzzleFlash', 'POINT'); l.color, l.shadow_soft_size = (1, .62, .28), .02
+    l = bpy.data.lights.new('MuzzleFlash', 'POINT'); l.color, l.shadow_soft_size, l.volume_factor = (1, .62, .28), .02, .12
     lo = bpy.data.objects.new('MuzzleFlash', l); on_bone(lo, rig, 'Gun', col)
     lo.location = np.array([0, tip + .03, 0]) - PIVOT['Gun']
     em = bpy.data.materials.new('Flash'); em.use_nodes = True
     t = em.node_tree; t.nodes.clear(); a, o_ = t.nodes.new('ShaderNodeEmission'), t.nodes.new('ShaderNodeOutputMaterial')
-    a.inputs[0].default_value, a.inputs[1].default_value = (1, .50, .16, 1), 55; t.links.new(a.outputs[0], o_.inputs[0])
+    a.inputs[0].default_value, a.inputs[1].default_value = (1, .50, .16, 1), 42
+    at, tr, mx_, pw = t.nodes.new('ShaderNodeAttribute'), t.nodes.new('ShaderNodeBsdfTransparent'), t.nodes.new('ShaderNodeMixShader'), t.nodes.new('ShaderNodeMath')
+    at.attribute_name = 'gas'; pw.operation = 'POWER'; pw.inputs[1].default_value = 1.9; t.links.new(at.outputs['Fac'], pw.inputs[0])       # hot at the muzzle, gone at the tips
+    t.links.new(pw.outputs[0], mx_.inputs[0]); t.links.new(tr.outputs[0], mx_.inputs[1]); t.links.new(a.outputs[0], mx_.inputs[2]); t.links.new(mx_.outputs[0], o_.inputs[0])
     rng = np.random.default_rng(4)
-    v, f = [], []
-    for q in range(9):                                        # a few short tongues of gas
-        an, ln, r = rng.uniform(0, 6.28), rng.uniform(.03, .085), rng.uniform(.004, .009)
-        d = np.array([math.cos(an) * .30, 1, math.sin(an) * .30]); d /= np.linalg.norm(d)
-        s_ = np.cross(d, [0, 0, 1.0]); s_ /= np.linalg.norm(s_); u = np.cross(s_, d)
-        b = len(v); v += [tuple(s_ * r), tuple(-s_ * r * .5 + u * r), tuple(-s_ * r * .5 - u * r), tuple(d * ln)]
-        f += [(b, b + 1, b + 3), (b + 1, b + 2, b + 3), (b + 2, b, b + 3)]
-    me = bpy.data.meshes.new('FlashMesh'); me.from_pydata(v, [], f); me.materials.append(em)
+    v, f, gas = [], [], []
+    for pos, way, size in anim.JETS:                          # a few short tongues of gas out of the muzzle, and out of the ports on top
+        way = np.array(way, float) / np.linalg.norm(way); e1 = np.cross(way, [.3, .1, .9]); e1 /= np.linalg.norm(e1); e2 = np.cross(way, e1)
+        for q in range(16):
+            an, ln, r = rng.uniform(0, 6.28), rng.uniform(.03, .085) * size, rng.uniform(.005, .012) * size ** .6
+            d = way + (e1 * math.cos(an) + e2 * math.sin(an)) * rng.uniform(.05, .55); d /= np.linalg.norm(d)
+            s_ = np.cross(d, e1); s_ /= np.linalg.norm(s_); u = np.cross(s_, d); o0 = np.array(pos, float)
+            b = len(v); v += [tuple(o0 + s_ * r), tuple(o0 - s_ * r * .5 + u * r), tuple(o0 - s_ * r * .5 - u * r), tuple(o0 + d * ln)]; gas += [.75, .75, .75, 0]
+            f += [(b, b + 1, b + 3), (b + 1, b + 2, b + 3), (b + 2, b, b + 3)]
+    me = bpy.data.meshes.new('FlashMesh'); me.from_pydata(v, [], f); me.materials.append(em); me.attributes.new('gas', 'FLOAT', 'POINT').data.foreach_set('value', gas)
     fo = bpy.data.objects.new('FlashMesh', me); on_bone(fo, rig, 'Gun', col); fo.location = np.array([0, tip, 0]) - PIVOT['Gun']; fo.visible_shadow = False
+    # the baked walls cannot be lit any more, so their material is told about the flash
+    glow = []
+    for m in [m for m in bpy.data.materials if m.name.startswith('Baked')]:
+        n = m.node_tree; N = n.nodes.new; lk = n.links.new
+        em_ = next(q for q in n.nodes if q.type == 'EMISSION'); albedo = next(q for q in n.nodes if q.type == 'TEX_IMAGE' and 'albedo' in q.image.filepath)
+        co, ln_, sq, ad, dv, sc_, mx, su = N('ShaderNodeTexCoord'), N('ShaderNodeVectorMath'), N('ShaderNodeMath'), N('ShaderNodeMath'), N('ShaderNodeMath'), N('ShaderNodeVectorMath'), N('ShaderNodeVectorMath'), N('ShaderNodeVectorMath')
+        co.object = lo; ln_.operation = 'LENGTH'; lk(co.outputs['Object'], ln_.inputs[0])
+        sq.operation = 'POWER'; sq.inputs[1].default_value = 2; lk(ln_.outputs['Value'], sq.inputs[0])
+        ad.operation = 'ADD'; ad.inputs[1].default_value = .12; lk(sq.outputs[0], ad.inputs[0])
+        va = N('ShaderNodeValue'); va.name = 'Flash'; dv.operation = 'DIVIDE'; lk(va.outputs[0], dv.inputs[0]); lk(ad.outputs[0], dv.inputs[1])
+        sc_.operation = 'SCALE'; sc_.inputs[0].default_value = (1, .62, .28); lk(dv.outputs[0], sc_.inputs['Scale'])
+        mx.operation = 'MULTIPLY'; lk(sc_.outputs[0], mx.inputs[0]); lk(albedo.outputs[0], mx.inputs[1])
+        su.operation = 'ADD'; lk(em_.inputs[0].links[0].from_socket, su.inputs[0]); lk(mx.outputs[0], su.inputs[1]); lk(su.outputs[0], em_.inputs[0])
+        glow.append(va.outputs[0]); va.outputs[0].default_value = 0; va.outputs[0].keyframe_insert('default_value', frame=0)
     lo.data.energy = 0; lo.data.keyframe_insert('energy', frame=0)
     fo.scale = (0, 0, 0); fo.keyframe_insert('scale', frame=0)
     for tm in times:
         k = int(round(tm * anim.FPS)); k += k % 2                # the 30 fps preview sees even frames
         for fr, e in ((k - 1, 0), (k, 14), (k + 1, 5), (k + 2, 0)):
-            lo.data.energy = e; lo.data.keyframe_insert('energy', frame=fr)
+            lo.data.energy = e * anim.FLASH; lo.data.keyframe_insert('energy', frame=fr)
+            for q in glow:
+                q.default_value = e * anim.FLASH * .025; q.keyframe_insert('default_value', frame=fr)
             fo.scale = (e / 14,) * 3; fo.keyframe_insert('scale', frame=fr)
     # brass
     br = plain('Brass', (.78, .50, .20), .24, 1, .15)
@@ -280,7 +301,7 @@ def shots(rig, reel, P, yaw):
         k = int(round((tm + .040) * anim.FPS))
         y = math.radians(yaw[k]); Rz = np.array([[math.cos(y), -math.sin(y), 0], [math.sin(y), math.cos(y), 0], [0, 0, 1]])
         G = np.eye(4); G[:3, :3] = Rz; G[:3, 3] = P[k]; G = G @ S[k]
-        p0, vel = (G @ np.array([*anim.PORT, 1]))[:3], G[:3, :3] @ np.array([2.3 + .3 * q, -.55, 1.25 - .15 * q])
+        p0, vel = (G @ np.array([*anim.PORT, 1]))[:3], G[:3, :3] @ np.array([2.3 + .3 * (q % 3), -.55 + .2 * (q % 2), 1.25 - .15 * (q % 3)])
         o = bpy.data.objects.new(f'Case{q}', cm); col.objects.link(o)
         o.rotation_mode = 'XYZ'
         o.scale = (0, 0, 0); o.keyframe_insert('scale', frame=k - 1); o.scale = (1, 1, 1); o.keyframe_insert('scale', frame=k)
