@@ -13,7 +13,7 @@ def meshes(glb):
         a = [j['accessors'][p['attributes']['POSITION']] for p in j['meshes'][nd['mesh']]['primitives']]
         lo, hi = np.min([q['min'] for q in a], 0) + t, np.max([q['max'] for q in a], 0) + t
         m = j['materials'][j['meshes'][nd['mesh']]['primitives'][0]['material']]; x = m['pbrMetallicRoughness'].get('baseColorTexture')
-        out[nd['name']] = ((lo + hi) / 2, hi - lo, j['images'][j['textures'][x['index']]['source']]['name'] if x else '')
+        out[j['meshes'][nd['mesh']]['name']] = ((lo + hi) / 2, hi - lo, j['images'][j['textures'][x['index']]['source']]['name'] if x else '')
     return out
 
 

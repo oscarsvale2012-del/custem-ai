@@ -68,6 +68,7 @@ python3 scripts/gear.py work/r6.blend work/gear.blend      # landing gear, wheel
 python3 scripts/orient.py work/gear.blend work/src.blend      # all faces look outwards, thin walls get a second side
 python3 scripts/bake.py work/src.blend work/game
 python3 scripts/export_game.py work/src.blend work/skin work/game roblox/F16_Models.glb
+python3 scripts/finish.py roblox/F16_Models.glb        # names, paint and screens the way real Roblox wants them
 python3 ../game/all_pictures.py roblox/F16_Models.glb roblox/all_pictures.jpg
 python3 scripts/place.py roblox api.json               # the place and the scripts
 python3 tests/run.py

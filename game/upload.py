@@ -37,7 +37,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         for name, glb in FILES.items():
             ids = []
-            for f in P.split(glb, tmp, name):
+            for f in P.split(glb, tmp, name, 'Pilot_'):
                 k = os.path.basename(f)[:-4]; h = hashlib.sha1(open(f, 'rb').read()).hexdigest()[:12] + ' ' + '.'.join(creator.values())
                 if done.get(k, [0, 0])[1] != h: done[k] = [again(f, k, creator), h]; json.dump(done, open(memo, 'w'), indent=1)
                 ids.append(done[k][0])

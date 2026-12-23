@@ -24,4 +24,6 @@ Importing uploads every picture in the files to your account. They are all shown
 On foot: `1` / `2` guns, left mouse fire, right mouse aim, `R` reload, `T` suppressor, `E` doors and get into the jet, `Shift` sprint.
 In the jet: left mouse gun, `F` missile, right mouse zoom, `Space` get out. The gun in your hands is put away while you sit.
 
+Nobody sits in the jet until you get in. The mouse arrow is hidden in first person; our own cursor (`Cursor` in the Settings of the guns) stands in the middle. No static, no text on the screen, no echo.
+
 There is shooting in the game: fill in the content questionnaire honestly.

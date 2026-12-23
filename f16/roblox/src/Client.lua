@@ -120,12 +120,12 @@ local function keys()
 	end)
 end
 
--- you see your own body and hands, but not your own head, hats and helmet
+-- you see your own body and hands (unless ShowBody is off), but not your own head, hats and helmet
 local function body(character)
 	for _, p in ipairs(character:GetDescendants()) do
 		if p:IsA("BasePart") then
 			local hat = p:FindFirstAncestorOfClass("Accessory") ~= nil
-			p.LocalTransparencyModifier = (hat or FACE[p.Name]) and 1 or 0
+			p.LocalTransparencyModifier = (hat or FACE[p.Name] or not Settings.ShowBody) and 1 or 0
 		end
 	end
 end

@@ -12,7 +12,7 @@ def meshes(glb):
     for nd in j['nodes']:
         if 'mesh' not in nd: continue
         q = nd.get('rotation', [0, 0, 0, 1]); assert np.allclose(np.abs(q), [0, 0, 0, 1], atol=1e-4) and np.allclose(nd.get('scale', [1, 1, 1]), 1, atol=1e-4), nd
-        a = [j['accessors'][p['attributes']['POSITION']] for p in j['meshes'][nd['mesh']]['primitives']]; t = nd.get('translation', [0, 0, 0]); lo, hi = np.min([q['min'] for q in a], 0) + t, np.max([q['max'] for q in a], 0) + t; out[nd['name']] = ((lo + hi) / 2, hi - lo)
+        a = [j['accessors'][p['attributes']['POSITION']] for p in j['meshes'][nd['mesh']]['primitives']]; t = nd.get('translation', [0, 0, 0]); lo, hi = np.min([q['min'] for q in a], 0) + t, np.max([q['max'] for q in a], 0) + t; out[j['meshes'][nd['mesh']]['name']] = ((lo + hi) / 2, hi - lo)
     return out, j
 
 

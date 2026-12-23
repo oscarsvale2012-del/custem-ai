@@ -10,7 +10,7 @@ local Jet = require(folder:WaitForChild("Jet"))
 local Rig = require(folder:WaitForChild("Rig"))
 
 local seat = folder:WaitForChild("PilotSeat") -- its middle is the middle of the pilot's torso
-local pilot = folder:WaitForChild("R6 Pilot")
+local pilot = folder:FindFirstChild("R6 Pilot") -- the rig that sits there while nobody else does; may be missing
 local chest = seat.CFrame
 local eye = chest * Pose.TorsoFromEye:Inverse()
 
@@ -37,10 +37,25 @@ if #models > 0 then
 	Jet.Look(blocks)
 	jet.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	for name in pairs(Rig.Suit) do
-		if blocks[name] then
-			blocks[name].Transparency = 1 -- only copies of these are shown, on the rig
-			blocks[name].CastShadow = false
+		local block = blocks[name]
+		if block and (pilot or Settings.FlightSuit) then
+			block.Transparency = 1 -- only copies of these are shown, on the rig
+			block.CastShadow = false
+		elseif block then
+			block:Destroy() -- nobody wears it
+			blocks[name] = nil
 		end
+	end
+	Jet.Light(blocks, eye, jet)
+	local missing = {}
+	for name in pairs(require(folder:WaitForChild("Parts"))) do
+		if not blocks[name] and not Rig.Suit[name] then
+			table.insert(missing, name)
+		end
+	end
+	if #missing > 0 then
+		table.sort(missing)
+		warn("F-16: these parts did not arrive: " .. table.concat(missing, ", "))
 	end
 	local plain = folder:FindFirstChild("StandIn")
 	if plain then
@@ -58,9 +73,11 @@ local function dress(character, ownFace)
 		Rig.Dress(character, blocks, chest, ownFace)
 	end
 end
-pilot:PivotTo(chest)
-Rig.Sit(pilot)
-dress(pilot)
+if pilot then
+	pilot:PivotTo(chest)
+	Rig.Sit(pilot)
+	dress(pilot)
+end
 
 ------------------------------------------------------------------ getting in and out
 local prompt = Instance.new("ProximityPrompt")
@@ -81,7 +98,9 @@ local function getIn(player)
 		return
 	end
 	inside = character
-	pilot.Parent = nil -- makes room
+	if pilot then
+		pilot.Parent = nil -- makes room
+	end
 	prompt.Enabled = false
 	seat:Sit(humanoid)
 	local weld = seat:FindFirstChild("SeatWeld") or seat:WaitForChild("SeatWeld", 2)
@@ -120,7 +139,9 @@ seat:GetPropertyChangedSignal("Occupant"):Connect(function()
 	inside = nil
 	weapon:FireAllClients(nil, "Gun", false)
 	prompt.Enabled = true
-	pilot.Parent = folder
+	if pilot then
+		pilot.Parent = folder
+	end
 	if character.Parent then
 		Rig.Stand(character)
 		Rig.Undress(character)

@@ -24,6 +24,16 @@ def airfield():
     return O.item('Folder', 'Airfield', '', s + J.targets())
 
 
+def nobody(jet):
+    """nobody sits in the jet: you walk up to it and get in yourself, without a pilot's suit and without a body in front of the cockpit"""
+    for k, v in (('StartInside', 'false'), ('FlightSuit', 'false'), ('ShowBody', 'false')): jet, n = re.subn(rf'(\t{k} = )true', rf'\g<1>{v}', jet); assert n == 1, k
+    a = jet.index('<Item class="Model"', jet.index('>R6 Pilot<') - 200); depth = 0
+    for m in re.finditer(r'<Item |</Item>', jet[a:]):
+        depth += 1 if m.group(0) == '<Item ' else -1
+        if not depth: cut = jet[a:a + m.end()]; break
+    assert cut.count('Motor6D') and 'PilotSeat' not in cut and 'StandIn' not in cut and '>R6 Pilot<' in cut[:200]; return jet.replace(cut, '')
+
+
 def main():
     api = json.load(open(sys.argv[1])); P.E.update(api['enums']); O.n = 0
     old = P.kit('Wall_A', (-6.5, 0, -5.5), -90); n = O.n; O.n = 0; walk = P.corridor(); body = re.sub(r' referent="R\d+"', '', old); parts = [m for m in re.finditer(r'<Item class="Model" referent="R\d+"><Properties><string name="Name">Wall_A</string>.*?</Item>\n</Item>\n', walk, re.S)]
@@ -31,13 +41,13 @@ def main():
     walk = walk[:behind[0].start()] + P.kit('EndWall', (0, 0, .95)) + walk[behind[0].end():]                              # the wall behind the start gets a wide opening, so that you can walk in and out
     yard = P.yard(); path = part('Way', (24, -.36, 62), (18, .3, 124), 'Pebble', (128, 122, 110)) + part('Way', (0, -.35, 8), (32, .3, 14), 'Pebble', (128, 122, 110))
     start = part('Start', (20, .5, 105), (6, 1, 6), turn=-21, clear=1, solid=False, query=False, cls='SpawnLocation', shadow=False, extra='<int name="Duration">0</int>' + bo('Neutral', True))
-    code = lambda f: '<ProtectedString name="Source">' + P.escape(open(f'{H}/{f}').read()) + '</ProtectedString>'; jet = J.cockpit(); assert jet.count('StartInside = true') == 1; jet = jet.replace('StartInside = true', 'StartInside = false')
+    code = lambda f: '<ProtectedString name="Source">' + P.escape(open(f'{H}/{f}').read()) + '</ProtectedString>'; jet = nobody(J.cockpit())
     b = O.item('Workspace', 'Workspace', bo('StreamingEnabled', False) + fl('Gravity', 196.2) + fl('FallenPartsDestroyHeight', -200), O.item('Folder', 'Bodycam_Range', '', walk + yard + path + start) + moved(airfield()) + moved(jet))
     b += O.item('Lighting', 'Lighting', col('Ambient', (30, 34, 39)) + col('OutdoorAmbient', (106, 118, 132)) + fl('Brightness', 3.8) + fl('EnvironmentDiffuseScale', 1) + fl('EnvironmentSpecularScale', 1) + fl('ExposureCompensation', -.35) + bo('GlobalShadows', True) + fl('ShadowSoftness', .16)
                 + tok('LightingStyle', 'LightingStyle', 'Realistic') + bo('PrioritizeLightingQuality', True) + '<token name="Technology">4</token><string name="TimeOfDay">08:40:00</string>' + fl('GeographicLatitude', 40), O.item('Sky', 'Sky'))
     b += O.item('ReplicatedStorage', 'ReplicatedStorage', '', P.scripts(GUNS + '/src'))
     b += O.item('StarterPlayer', 'StarterPlayer', tok('CameraMode', 'CameraMode', 'LockFirstPerson') + fl('CharacterWalkSpeed', 15), O.item('StarterPlayerScripts', 'StarterPlayerScripts') + O.item('StarterCharacterScripts', 'StarterCharacterScripts'))
-    b += O.item('ServerScriptService', 'ServerScriptService', '', O.item('Script', 'R6', bo('Disabled', False) + tok('RunContext', 'RunContext', 'Server') + code('R6.lua'))) + ''.join(O.item(k, k) for k in ('SoundService', 'ServerStorage', 'StarterGui')) + O.item('Players', 'Players', bo('CharacterAutoLoads', True))
+    b += O.item('ServerScriptService', 'ServerScriptService', '', O.item('Script', 'R6', bo('Disabled', False) + tok('RunContext', 'RunContext', 'Server') + code('R6.lua'))) + O.item('SoundService', 'SoundService', P.SILENT_ROOMS) + ''.join(O.item(k, k) for k in ('ServerStorage', 'StarterGui')) + O.item('Players', 'Players', bo('CharacterAutoLoads', True))
     r = re.findall(r'referent="(R\d+)"', b); assert len(r) == len(set(r)), 'a number is used twice'
     f = H + '/Bodycam_and_F16.rbxlx'; open(f, 'w').write('<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="4">\n' + b + '</roblox>\n'); print('place', O.n, 'things', os.path.getsize(f) // 1024, 'KB')
 

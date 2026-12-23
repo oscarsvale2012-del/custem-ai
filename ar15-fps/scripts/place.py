@@ -134,6 +134,9 @@ def yard():
     return O.item('Folder', 'Yard', '', s)
 
 
+SILENT_ROOMS = '<token name="AmbientReverb">0</token>' + bo('AcousticSimulationEnabled', False) + bo('ReverbEnabled', False)      # no echo anywhere
+
+
 def scripts(src):
     rd = lambda f: open(os.path.join(src, f)).read()
     code = lambda t: '<ProtectedString name="Source">' + escape(t) + '</ProtectedString>'
@@ -156,7 +159,7 @@ def main():
                 + tok('LightingStyle', 'LightingStyle', 'Realistic') + bo('PrioritizeLightingQuality', True) + '<token name="Technology">4</token><string name="TimeOfDay">08:40:00</string>' + fl('GeographicLatitude', 40))
     b += O.item('ReplicatedStorage', 'ReplicatedStorage', '', scripts(src))
     b += O.item('StarterPlayer', 'StarterPlayer', tok('CameraMode', 'CameraMode', 'LockFirstPerson') + fl('CharacterWalkSpeed', 15), O.item('StarterPlayerScripts', 'StarterPlayerScripts') + O.item('StarterCharacterScripts', 'StarterCharacterScripts'))
-    b += O.item('SoundService', 'SoundService') + O.item('ServerScriptService', 'ServerScriptService') + O.item('ServerStorage', 'ServerStorage') + O.item('StarterGui', 'StarterGui') + O.item('Players', 'Players', bo('CharacterAutoLoads', True))
+    b += O.item('SoundService', 'SoundService', SILENT_ROOMS) + O.item('ServerScriptService', 'ServerScriptService') + O.item('ServerStorage', 'ServerStorage') + O.item('StarterGui', 'StarterGui') + O.item('Players', 'Players', bo('CharacterAutoLoads', True))
     open(os.path.join(out, 'Bodycam_Range.rbxlx'), 'w').write(wrap(b))
     print('place', O.n, 'things,', os.path.getsize(os.path.join(out, 'Bodycam_Range.rbxlx')) // 1024, 'KB; scripts', os.path.getsize(os.path.join(out, 'FPS_Guns.rbxmx')) // 1024, 'KB')
 

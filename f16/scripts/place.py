@@ -42,7 +42,7 @@ def plain():
 def cockpit():
     code = lambda f: '<ProtectedString name="Source">' + escape(open(f'{SRC}/{f}.lua').read()) + '</ProtectedString>'; run = lambda f, c: O.item('Script', f, bo('Disabled', False) + tok('RunContext', 'RunContext', c) + code(f))
     seat = part('PilotSeat', at(HRP), (2, 2, 1), clear=1, solid=False, query=False, shadow=False, cls='Seat', extra=bo('CanTouch', False))
-    return O.item('Model', 'F16_Cockpit', tok('ModelStreamingMode', 'ModelStreamingMode', 'Persistent'), seat + rig() + plain() + ''.join(O.item('ModuleScript', f, code(f)) for f in ('Settings', 'Pose', 'Parts', 'Gun', 'Jet', 'Rig', 'Weapons')) + O.item('RemoteEvent', 'Weapon') + walls() + run('Server', 'Server') + run('Client', 'Client'))
+    return O.item('Model', 'F16_Cockpit', tok('ModelStreamingMode', 'ModelStreamingMode', 'Persistent'), seat + rig() + plain() + ''.join(O.item('ModuleScript', f, code(f)) for f in ('Settings', 'Pose', 'Parts', 'Screens', 'Gun', 'Jet', 'Rig', 'Weapons')) + O.item('RemoteEvent', 'Weapon') + walls() + run('Server', 'Server') + run('Client', 'Client'))
 
 
 def walls():

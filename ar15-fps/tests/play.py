@@ -1,4 +1,4 @@
-"""The range in the stand-in for Roblox: glass, doors, sounds, echo, light, bodycam text.
+"""The range in the stand-in for Roblox: glass, doors, sounds, no echo, light, bodycam text.
 python play.py glass|door|server|calm|look|plain|cloud        (every part runs on its own)"""
 import sys, os, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -6,6 +6,7 @@ import game as world
 PART = sys.argv[1]; bad = 0
 L, g, S, folder, client = world.world(imported={'plain': False, 'cloud': 'cloud'}.get(PART, True), turned=180 if PART == 'door' else 0)
 warned = [*g.warnings.values()]
+plain_ = (S.BodycamText, S.Grain); S.BodycamText, S.Grain = 'BODYCAM  UNIT 07', 1      # the text and the static are off in the game; here they are switched on to see that they still work
 
 
 def ok(what, cond, note=''):
@@ -94,6 +95,7 @@ def calm():
 
 def look():
     sun = np.array([g.sunAt()[k] for k in 'XYZ']); want = np.array([-.80, .50, .34]); ok('the sun stands on the window side', sun @ want / np.linalg.norm(want) > .999, str(sun.round(2)))
+    ok('text and static are switched off in the settings', plain_ == ('', 0), plain_)
     P = g.player.PlayerGui.Bodycam; run(.1); t0 = P.Line1.Text; run(10); t1 = P.Line1.Text
     sec = lambda t: sum(int(a) * b for a, b in zip(t.split()[1].split(':'), (3600, 60, 1, 1 / 30)))
     ok('bodycam text like in the video', t0.startswith('REC  14:07:3') and abs(sec(t1) - sec(t0) - 10) < .1 and P.Line2.Text == 'BODYCAM  UNIT 07', f'"{t0}" -> "{t1}" / "{P.Line2.Text}"')
@@ -107,11 +109,11 @@ def look():
     ok('soft sky light at every window, warm light from every sunny patch', len(sky) == len(warm) == 8 and all(abs(way(o, (1, 0, 0)) + 5.3) < .01 and o.SurfaceLight.Shadows and o.SurfaceLight.Face.Name == 'Right' for o in sky)
        and all(-2 < way(o, (1, 0, 0)) < 5.5 and o.SurfaceLight.Face.Name == 'Top' for o in warm), f'{len(sky)} and {len(warm)}, warm ones at x = {way(warm[0], (1, 0, 0)):.1f}')
     M = L.eval('function() local n = 0 for _, d in ipairs(workspace:GetDescendants()) do if d.ClassName == "PointLight" and d.Shadows then n = n + 1 end end return n end')(); ok('the muzzle flash casts shadows', M >= 1, f'{M} lights')
-    SS = g.game.GetService(g.game, 'SoundService').FPS_Sounds; R, E = SS.ReverbSoundEffect, SS.EchoSoundEffect; res = {}
-    for name, p in (('corridor', (0, 4.5, -40)), ('side room', (12, 4.5, -32)), ('yard', (0, 4.5, -160))):
-        g.stand(*p, 0, 0); run(3); res[name] = (round(SS.Volume, 2), round(R.WetLevel, 1), round(R.DecayTime, 2), round(E.Delay, 2), round(E.WetLevel, 1))
-    print('     ', res); ok('inside it echoes, outside it is much louder', res['yard'][0] > 1.6 * res['corridor'][0] and res['corridor'][1] > res['yard'][1] + 8 and res['side room'][1] > res['yard'][1] + 8)
-    ok('  the small room sounds smaller than the corridor', res['side room'][2] < res['corridor'][2])
+    V = g.game.GetService(g.game, 'SoundService'); res = {}
+    for name, p in (('corridor', (0, 4.5, -40)), ('side room', (12, 4.5, -32)), ('yard', (0, 4.5, -160))): g.stand(*p, 0, 0); run(3); res[name] = round(volume(), 2)
+    print('     ', res); ok('outside it is louder than inside', res['yard'] > 1.6 * res['corridor'] and res['yard'] > 1.4 * res['side room'])
+    ring = L.eval('function() local n, all = 0, {} for _, place in ipairs({ workspace, game:GetService("SoundService"), game:GetService("ReplicatedStorage"), game:GetService("Players").LocalPlayer }) do for _, d in ipairs(place:GetDescendants()) do table.insert(all, d) end end for _, d in ipairs(all) do local c = d.ClassName if c:find("Reverb") or c:find("Echo") or c:find("Chorus") or c:find("Flange") then n = n + 1 end end return n end')()
+    ok('no echo and no reverb anywhere', ring == 0 and V.AmbientReverb.Name == 'NoReverb' and V.AcousticSimulationEnabled is False and V.ReverbEnabled is False, f'{ring} effects')
     X = g.game.GetService(g.game, 'Lighting'); g.stand(0, 4.5, -160, 0, 0); run(4); out = X.ExposureCompensation; g.stand(0, 4.5, -40, 0, 0); run(.25); mid = X.ExposureCompensation; run(4); ins = X.ExposureCompensation
     ok('the camera adapts to the light, not at once', abs(out + .35) < .02 and abs(ins - .22) < .03 and out < mid < ins - .2, f'outside {out:.2f}, just inside {mid:.2f}, inside {ins:.2f}')
     # his sounds

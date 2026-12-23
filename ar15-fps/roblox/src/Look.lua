@@ -66,7 +66,7 @@ function Look.light()
 	end
 	for name, value in pairs({
 		Ambient = Color3.fromRGB(30, 34, 39), -- what reaches the dark corners inside. Low, because the windows and the sunny floor give real light
-		OutdoorAmbient = Color3.fromRGB(106, 118, 132),
+		OutdoorAmbient = Color3.fromRGB(128, 129, 131), -- grey, not blue
 		Brightness = 3.8,
 		ColorShift_Top = Color3.fromRGB(38, 24, 4), -- the sun is a little warm, the shadows stay cool
 		ColorShift_Bottom = Color3.fromRGB(0, 0, 0),
@@ -96,6 +96,12 @@ local exposure = Settings.Exposure.Inside
 function Look.adapt(inside, dt)
 	if not Settings.Lighting then
 		return
+	end
+	-- outside the blue sky must not paint everything in the shade blue; inside its light only comes through the windows
+	local sky = 0.35 + 0.65 * inside
+	if math.abs(Lighting.EnvironmentDiffuseScale - sky) > 0.01 then
+		Lighting.EnvironmentDiffuseScale = sky
+		Lighting.EnvironmentSpecularScale = 0.45 + 0.55 * inside
 	end
 	local goal = Settings.Exposure.Outside + (Settings.Exposure.Inside - Settings.Exposure.Outside) * inside
 	exposure = exposure + (goal - exposure) * (1 - math.exp(-dt * 1.6))
@@ -210,6 +216,9 @@ function Look.bodycam()
 	if grain ~= "" and Settings.Grain > 0 then
 		Look.grain = make("ImageLabel", { Name = "Grain", BackgroundTransparency = 1, Size = UDim2.new(1, 512, 1, 512), Image = grain, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(256, 256), ImageTransparency = 1 - math.min(1, 0.5 * Settings.Grain) }, screen)
 	end
+	if Settings.BodycamText == "" then
+		return
+	end
 	local lines = {}
 	for i = 1, 2 do
 		lines[i] = make("TextLabel", { Name = "Line" .. i, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(236, 240, 236), TextTransparency = 0.08, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.72, Text = "" }, screen)
@@ -227,6 +236,9 @@ end
 -- called every frame with the running time
 local wide = 0
 function Look.update(t, width)
+	if Look.grain then
+		Look.grain.Position = UDim2.fromOffset(-math.random(0, 511), -math.random(0, 511))
+	end
 	if not Look.lines then
 		return
 	end
@@ -243,9 +255,6 @@ function Look.update(t, width)
 	Look.lines[1].Text = Look.clock(t)
 	Look.dot.Visible = t % 1 < 0.55
 	Look.dot.Position = UDim2.new(1, -30 * k - Look.lines[1].TextBounds.X - 10 * k, 0, 34 * k)
-	if Look.grain then
-		Look.grain.Position = UDim2.fromOffset(-math.random(0, 511), -math.random(0, 511))
-	end
 end
 
 function Look.keys()

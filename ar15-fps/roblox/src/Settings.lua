@@ -132,11 +132,15 @@ return {
 	EjectCases = true,
 	ScreenFlash = 1, -- how much the camera is dazzled by a shot, 0 = off
 
-	-- bodycam look: colour, dark corners, film grain and the text
+	-- the cursor in the middle of the screen. The mouse arrow is hidden in first person
+	Cursor = true,
+	CursorColor = Color3.fromRGB(240, 245, 240),
+
+	-- bodycam look: dark corners. Film grain (static) and the text are off
 	Bodycam = true,
-	BodycamText = "BODYCAM  UNIT 07",
+	BodycamText = "", -- "" = no text and no clock. For example "BODYCAM  UNIT 07"
 	BodycamStart = "14:07:31", -- the clock on the screen starts here
-	Grain = 1, -- 0 = off
+	Grain = 0, -- static on the picture, 0 = off
 
 	-- light and colour of the whole game. Set Lighting to false if you want to keep your own light
 	Lighting = true,
@@ -147,7 +151,6 @@ return {
 	BounceLight = 1, -- warm light that the sunny patches on the floor throw back into the room, 0 = off
 
 	-- sound: measured all the time by feeling for walls and a roof around you
-	Echo = 1, -- echo and reverb inside, 0 = off
 	Loudness = { Inside = 1, Outside = 1.9 }, -- shots in the open are much louder
 
 	-- bullets against the world

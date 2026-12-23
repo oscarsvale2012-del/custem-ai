@@ -2,6 +2,7 @@
 return {
 	StartInside = true, -- true = you sit in the jet when the game starts. false = walk to the jet and press E
 	FlightSuit = true, -- true = your R6 character gets the pilot's suit and helmet while it sits in the jet
+	ShowBody = true, -- true = you see your own arms and legs in the seat. false = nothing is in the way of the cockpit. The others always see you
 	View = 80, -- how wide you see (degrees)
 	ZoomView = 38, -- hold the right mouse button to read the screens
 	MouseSpeed = 0.28, -- how fast you look around

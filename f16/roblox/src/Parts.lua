@@ -64,4 +64,6 @@ return {
 	Fx_GunFlash = { center = Vector3.new(0.0000, -4.1000, 21.2500), size = Vector3.new(0.4000, 0.4000, 0.0000) },
 	Fx_RocketFire = { center = Vector3.new(0.5000, -4.1000, 21.2500), size = Vector3.new(0.4000, 0.4000, 0.0000) },
 	Fx_Smoke = { center = Vector3.new(1.0000, -4.1000, 21.2500), size = Vector3.new(0.4000, 0.4000, 0.0000) },
+	Fx_Screens = { center = Vector3.new(1.5000, -4.1000, 21.2500), size = Vector3.new(0.4000, 0.4000, 0.0000) },
+	Fx_HUD = { center = Vector3.new(2.0000, -4.1000, 21.2500), size = Vector3.new(0.4000, 0.4000, 0.0000) },
 }

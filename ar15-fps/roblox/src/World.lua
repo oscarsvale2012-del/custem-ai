@@ -6,7 +6,7 @@ local Players = game:GetService("Players")
 local folder = script.Parent
 local Settings = require(folder:WaitForChild("Settings"))
 local Art = require(folder:WaitForChild("Art"))
-local Echo = require(folder:WaitForChild("Echo"))
+local Sounds = require(folder:WaitForChild("Sounds"))
 local Glass = require(folder:WaitForChild("Glass"))
 local World = {}
 
@@ -206,7 +206,7 @@ function World.static(hit, direction)
 		if math.random() < 0.25 then
 			sparks(at, out, 5)
 		end
-		Echo.at("HitConcrete", at, 0.7)
+		Sounds.at("HitConcrete", at, 0.7)
 	elseif kind == "wood" then
 		local s = between(0.75, 1.05)
 		sticker("hole_wood" .. math.random(1, 3), at, n, s, s, 0, target, Color3.fromRGB(52, 34, 20))
@@ -216,18 +216,18 @@ function World.static(hit, direction)
 			sticker("exit_wood" .. math.random(1, 2), hit.exit, hit.exitNormal, s * 1.1, s * 1.1, 0, target, Color3.fromRGB(52, 34, 20))
 			chips(hit.exit, direction, 4, WOOD, Enum.Material.Wood, 4, 26)
 		end
-		Echo.at("HitWood", at, 0.7)
+		Sounds.at("HitWood", at, 0.7)
 	elseif kind == "metal" then
 		sticker("hole_metal1", at, n, 0.62, 0.62, between(0, 6.28), target)
 		sparks(at, out, math.random(9, 16))
-		Echo.at("HitMetal", at, 0.6)
+		Sounds.at("HitMetal", at, 0.6)
 	elseif kind == "dirt" then
 		cloud(at, n, Color3.fromRGB(108, 92, 70), 1.7, 10, 0.8)
 		chips(at, n, math.random(4, 7), Color3.fromRGB(78, 64, 48), Enum.Material.Ground, 1.4, 24)
-		Echo.at("HitDirt", at, 0.6)
+		Sounds.at("HitDirt", at, 0.6)
 	else
 		cloud(at, n, Color3.fromRGB(180, 172, 160), 0.7, 4, 0.5)
-		Echo.at("HitDirt", at, 0.4)
+		Sounds.at("HitDirt", at, 0.4)
 	end
 end
 
@@ -247,7 +247,7 @@ function World.door(piece, at, normal, exit, exitNormal, direction, broken)
 		cloud(p, n, WOOD, 0.6, 4, 0.5)
 		chips(p, n, 3, WOOD, Enum.Material.Wood, 4, 16)
 		chips(exit and cf:PointToWorldSpace(exit) or p, direction, 5, WOOD, Enum.Material.Wood, 5, 30)
-		Echo.at("HitWood", p, 0.8)
+		Sounds.at("HitWood", p, 0.8)
 	end
 	for i, b in ipairs(broken) do
 		if b.Parent and i <= 6 then
@@ -256,7 +256,7 @@ function World.door(piece, at, normal, exit, exitNormal, direction, broken)
 		end
 	end
 	if #broken > 0 then
-		Echo.at("WoodBreak", broken[1].Position, 1, 0.85)
+		Sounds.at("WoodBreak", broken[1].Position, 1, 0.85)
 	end
 end
 
@@ -379,14 +379,14 @@ function World.glass(pane, x, y, seed, broken, direction, power)
 		Lifetime = NumberRange.new(0.3, 0.9), Speed = NumberRange.new(4, 26), Drag = 3, Acceleration = Vector3.new(0, -60, 0), SpreadAngle = Vector2.new(46, 46),
 		Size = keys(0, 0.05, 1, 0.03), Transparency = keys(0, 0.2, 0.7, 0.5, 1, 1),
 	})
-	Echo.at(broken and "GlassShatter" or "GlassCrack", at, broken and 1.2 or 0.8, broken and 1 or 1.5)
+	Sounds.at(broken and "GlassShatter" or "GlassCrack", at, broken and 1.2 or 0.8, broken and 1 or 1.5)
 end
 
 -- somebody else fires
 function World.shot(shooter, gun, covered, origin)
 	if shooter ~= Players.LocalPlayer.UserId then
 		local config = Settings.Weapons[gun]
-		Echo.at(covered and "ShotSuppressed" or "Shot", origin, covered and config.SuppressedVolume or config.ShotVolume, config.ShotSpeed)
+		Sounds.at(covered and "ShotSuppressed" or "Shot", origin, covered and config.SuppressedVolume or config.ShotVolume, config.ShotSpeed)
 	end
 end
 
@@ -413,7 +413,7 @@ function World.start()
 			crack(pane, x, y, seed)
 		end
 	end
-	Echo.prepare()
+	Sounds.prepare()
 end
 
 return World

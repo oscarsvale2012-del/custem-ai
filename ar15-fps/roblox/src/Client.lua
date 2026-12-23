@@ -11,8 +11,9 @@ local folder = script.Parent
 local Settings = require(folder:WaitForChild("Settings"))
 local Sampler = require(folder:WaitForChild("Sampler"))
 local Art = require(folder:WaitForChild("Art"))
-local Echo = require(folder:WaitForChild("Echo"))
+local Sounds = require(folder:WaitForChild("Sounds"))
 local Look = require(folder:WaitForChild("Look"))
+local Cursor = require(folder:WaitForChild("Cursor"))
 local World = require(folder:WaitForChild("World"))
 local Ballistics = require(folder:WaitForChild("Ballistics"))
 local Fire = folder:WaitForChild("Fire") -- tells the server about every round
@@ -20,6 +21,7 @@ local Shot = folder:WaitForChild("Shot") -- BindableEvent for your own code: fir
 Art.index()
 Look.light()
 Look.bodycam()
+Cursor.make()
 Look.keys()
 Look.windows()
 Look.beams()
@@ -353,18 +355,18 @@ local function build(name, config)
 		s.Volume = volume
 		s.PlaybackSpeed = speed or 1
 		s.RollOffMinDistance = 12
-		s.SoundGroup = Echo.group
+		s.SoundGroup = Sounds.group
 		s.Parent = tip
 		return s
 	end
 	for event, sound in pairs({ PullOut = "PullOut", Reload = "Reload", grip_snap = "FoldingGrip", charge_back = "Bolt", slide_back = "Bolt", AimIn = "AimIn", AimOut = "AimOut", sup_turn = "SuppressorTurn", sup_turn2 = "SuppressorTurn", sup_off = "SuppressorOff", sup_seat = "SuppressorOn" }) do
-		local id = Echo.id(sound)
+		local id = Sounds.id(sound)
 		if id then
 			gun.sounds[event] = voice(id, 0.8)
 		end
 	end
 	for _, kind in ipairs({ "Shot", "ShotSuppressed" }) do
-		local id = Echo.id(kind)
+		local id = Sounds.id(kind)
 		if id and (kind == "Shot" or gun.rig.BareMuzzle) then
 			local list = {}
 			for i = 1, 5 do
@@ -665,6 +667,7 @@ local function shoot(cameraLook, velocity)
 	climb[5], climb[6] = climb[5] + up * (1 - config.ViewReturn), climb[6] + across * (1 - config.ViewReturn)
 	zoom = math.min(2 * config.ZoomKick, zoom + config.ZoomKick * config.Recoil)
 	jolt[2] = jolt[2] + (2 * math.random() - 1) * v * 260 * config.ViewKick ^ 0.5
+	Cursor.shot()
 	local voices = gun.sounds[gun.covered and "ShotSuppressed" or "Shot"]
 	if voices then
 		gun.voice = (gun.voice or 0) % #voices + 1
@@ -752,15 +755,19 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	Look.update(running, camera.ViewportSize.X)
 	dust.CFrame = CFrame.new(camera.CFrame.Position)
 	listen = listen + dt
-	Look.adapt(Echo.inside, dt)
+	Look.adapt(Sounds.inside, dt)
 	if listen > 0.2 then
-		Echo.listen(camera.CFrame.Position, { camera, dust, player.Character }, listen)
+		Sounds.listen(camera.CFrame.Position, { camera, dust, player.Character }, listen)
 		listen = 0
 	end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not (humanoid and root and humanoid.Health > 0) then
+	local alive = humanoid and root and humanoid.Health > 0
+	local sitting = alive and humanoid.SeatPart ~= nil
+	local walk = alive and not sitting and root.AssemblyLinearVelocity or Vector3.new()
+	Cursor.update(dt, sitting or player.CameraMode == Enum.CameraMode.LockFirstPerson, not alive and 0 or sitting and 1 or 1 - aim, math.sqrt(walk.X * walk.X + walk.Z * walk.Z))
+	if not alive then
 		if gun then
 			gun.model.Parent = nil
 		end
@@ -1108,7 +1115,4 @@ task.spawn(function()
 	end
 end)
 
-pcall(function()
-	UserInputService.MouseIconEnabled = false -- no crosshair on a bodycam
-end)
 switchTo(Settings.StartWith)

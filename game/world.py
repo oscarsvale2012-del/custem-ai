@@ -2,7 +2,7 @@
 import os, sys, re, json, struct, tempfile, numpy as np, xml.etree.ElementTree as ET
 from lupa.lua54 import LuaRuntime
 H = os.path.dirname(os.path.abspath(__file__)); A = H + '/../ar15-fps'; F = H + '/../f16'; sys.path[:0] = [H, A + '/tests']; import game as guns, upload; publish = upload.P
-HAND = 'hand' in sys.argv
+HAND = 'hand' in sys.argv; STRANGE = {'Wheel_Left': 'Gear_Wheel.002', 'Wheel_Nose': 'Gear_Wheel.003', 'Wheel_Right': 'Gear_Wheel.001', 'JDAM_L': 'JDAM.001', 'JDAM_R': 'JDAM.002', 'Gun_Hatch': 'Gun_Hatch.001', 'AIM9X_L': 'Part', 'AIM9X_R': 'Part'} if 'names' in sys.argv else None      # Roblox gives some parts other names
 
 
 L = LuaRuntime(unpack_returned_tuples=True); g = L.globals(); T = L.table_from; lua = lambda s: g.load(s)()
@@ -25,6 +25,8 @@ def build(node, parent):
     if cls == 'Script': S.append(o)
     for c in node.findall('Item'): build(c, o)
 for n in ET.parse(H + '/Bodycam_and_F16.rbxlx').getroot().findall('Item'): build(n, None)
+MOLD = next(n for n in ET.parse(F + '/roblox/F16_Cockpit.rbxlx').getroot().iter('Item') if n.get('class') == 'Model' and n.find('Properties')[0].text == 'R6 Pilot'); pre = lambda n: [(q.set('referent', 'M' + q.get('referent')), [setattr(r, 'text', 'M' + r.text) for r in q.find('Properties').findall('Ref')]) for q in n.iter('Item')]; pre(MOLD)
+shelf = g.new('Folder', 'Shelf', None); build(MOLD, shelf); MOLD = shelf['R6 Pilot']                 # an R6 character to make the player from; the game itself has no pilot
 for o, k, r in later: g.put(o, k, refs[r])
 
 
@@ -32,16 +34,17 @@ def bring(glb, m, scale, at=(0, 0, 0)):
     for n, (c, s, pic) in guns.meshes(glb).items():
         p = g.new('MeshPart', n, m); g.put(p, 'Size', V(T([float(max(x, 1e-3) * scale) for x in s]))); g.put(p, 'CFrame', C(T([*(float(x) for x in c * scale + at), 1, 0, 0, 0, 1, 0, 0, 0, 1])))
         g.put(p, 'Mesh', n)
+        if STRANGE and n in STRANGE: g.put(p, 'Name', STRANGE[n])
         if pic: g.skin(p, 'rbxassetid://' + pic)
     return m
 jet = g.workspace.F16_Cockpit; seat = jet.PilotSeat; fps = g.game.GetService(g.game, 'ReplicatedStorage').FPS_Guns; set_g, set_j = g.require(fps.Settings), g.require(jet.Settings)
 if HAND: bring(A + '/roblox/FPS_Models.glb', g.new('Model', 'FPS_Models', g.workspace), .28); bring(F + '/roblox/F16_Models.glb', g.new('Model', 'F16_Models', g.workspace), 3.57, (300, 5, 8))
 else:
     with tempfile.TemporaryDirectory() as t:
-        a, b = publish.split(A + '/roblox/FPS_Models.glb', t, 'FPS_Models'), publish.split(F + '/roblox/F16_Models.glb', t, 'F16_Models'); cloud = {}
+        a, b = publish.split(A + '/roblox/FPS_Models.glb', t, 'FPS_Models'), publish.split(F + '/roblox/F16_Models.glb', t, 'F16_Models', 'Pilot_'); cloud = {}
         for i, f in enumerate(a + b): m = g.new('Model', 'Asset', None) if 0 else g.Instance.new('Model'); q = g.Instance.new('Model'); q.Name = 'Scene'; q.Parent = m; bring(f, q, .28 if f in a else 1. + .3 * i, (11. * i, 3, 0)); cloud[101 + i] = m
         g.cloud = T(cloud); set_g.Models = T([101 + i for i in range(len(a))]); set_j.Models = T([101 + len(a) + i for i in range(len(b))]); print('files:', len(a), 'guns,', len(b), 'jet', [round(os.path.getsize(f) / 1e6, 1) for f in a + b], 'MB')
-g.char_ = g.newPlayer(jet['R6 Pilot'], 20, 3, 105, False); char = g.char_; hum = char.Humanoid; root = char.HumanoidRootPart; g.put(hum, 'FloorMaterial', g.Enum.Material.Concrete); g.put(hum, 'RigType', g.Enum.HumanoidRigType.R6); g.put(root, 'AssemblyLinearVelocity', V(T([0., 0., 0.]))); g.put(g.workspace.CurrentCamera, 'ViewportSize', g.Vector2.new(1280, 720))
+g.char_ = g.newPlayer(MOLD, 20, 3, 105, False); char = g.char_; hum = char.Humanoid; root = char.HumanoidRootPart; g.put(hum, 'FloorMaterial', g.Enum.Material.Concrete); g.put(hum, 'RigType', g.Enum.HumanoidRigType.R6); g.put(root, 'AssemblyLinearVelocity', V(T([0., 0., 0.]))); g.put(g.workspace.CurrentCamera, 'ViewportSize', g.Vector2.new(1280, 720))
 xyz = lambda v: np.array([v.X, v.Y, v.Z])
 def at(o): v = np.array([*g.where(o).values()]); return v[:3], v[3:].reshape(3, 3)
 def run(s):

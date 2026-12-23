@@ -52,7 +52,7 @@ The scripts set the light and colours of the whole game. If you want to keep you
 ## Settings
 
 Everything you may want to change is in the module `FPS_Guns > Settings`: sounds, keys, speeds, ammo, damage, recoil, scope glass (`GlassDark`), red dot,
-bodycam text, light, echo, how many hits glass and doors take.
+cursor, bodycam text and static (both off), light, how loud shots are, how many hits glass and doors take.
 
 **Your sounds** are already in there. Two things to know:
 
@@ -85,7 +85,7 @@ Roblox checks every picture that is imported. There is still shooting in the gam
 * **Glass** cracks from the point you hit. After three rifle hits (two from the Deagle) the pane comes down; a few teeth stay in the frame.
 * **Doors** are built from 40 pieces. A piece breaks out after three hits, you can shoot and look through the hole, and whatever loses its hold falls.
 * Glass and doors come back after a while.
-* **Sound** depends on where you are: the script feels for walls and a roof around the camera. Inside there is echo, the bigger the room the longer. Outside shots are about twice as loud, with a long roll.
+* **Sound**: no echo and no reverb anywhere. The script feels for walls and a roof around the camera: shots outside are about twice as loud as inside.
 * **Light**: low sun from the window side with real shadows, soft blue light from the sky through every window, warm light from the sunny patches on the floor, light beams in the dust. The muzzle flash lights up the room and throws shadows. The camera adapts: outside you are blinded for a moment.
 * **Scope**: clear glass, a little dark, with a black rounded rim. The red dot is a real reflex dot: it is drawn where the aiming line crosses the glass, so it stays on the target when the gun moves and leaves the glass when your eye is off-axis.
 * **Server**: damage is decided on the server. It ignores shots from too far away or faster than the gun can fire. `FPS_Guns > Shot` fires `(origin, direction, gun name)` for your own scripts. `HurtPlayers` decides whether players can hurt each other.

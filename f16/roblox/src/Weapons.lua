@@ -5,6 +5,7 @@ local Debris = game:GetService("Debris")
 local folder = script.Parent
 local Settings = require(folder:WaitForChild("Settings"))
 local Gun = require(folder:WaitForChild("Gun"))
+local Jet = require(folder:WaitForChild("Jet"))
 
 local Weapons = {}
 Weapons.__index = Weapons
@@ -40,14 +41,7 @@ local function picture(model, name)
 	if not card then
 		return nil
 	end
-	local ok, id = pcall(function()
-		local skin = card:FindFirstChildOfClass("SurfaceAppearance")
-		if skin then
-			return skin.ColorMapContent.Uri
-		end
-		return card.TextureID ~= "" and card.TextureID or card.TextureContent.Uri
-	end)
-	return ok and id ~= "" and id or nil
+	return Jet.Picture(card)
 end
 
 local function emitter(parent, texture, book, props)

@@ -1,5 +1,5 @@
 <roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" version="4">
-<Item class="Folder" referent="R48"><Properties><string name="Name">FPS_Guns</string></Properties><Item class="Script" referent="R1"><Properties><string name="Name">Client</string><bool name="Disabled">false</bool><token name="RunContext">2</token><ProtectedString name="Source">-- First-person guns. Runs on the player's own computer (RunContext = Client).
+<Item class="Folder" referent="R49"><Properties><string name="Name">FPS_Guns</string></Properties><Item class="Script" referent="R1"><Properties><string name="Name">Client</string><bool name="Disabled">false</bool><token name="RunContext">2</token><ProtectedString name="Source">-- First-person guns. Runs on the player's own computer (RunContext = Client).
 -- Needs this folder in ReplicatedStorage and the imported 3D models (FPS_Models.glb) anywhere in the game.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,8 +12,9 @@ local folder = script.Parent
 local Settings = require(folder:WaitForChild("Settings"))
 local Sampler = require(folder:WaitForChild("Sampler"))
 local Art = require(folder:WaitForChild("Art"))
-local Echo = require(folder:WaitForChild("Echo"))
+local Sounds = require(folder:WaitForChild("Sounds"))
 local Look = require(folder:WaitForChild("Look"))
+local Cursor = require(folder:WaitForChild("Cursor"))
 local World = require(folder:WaitForChild("World"))
 local Ballistics = require(folder:WaitForChild("Ballistics"))
 local Fire = folder:WaitForChild("Fire") -- tells the server about every round
@@ -21,6 +22,7 @@ local Shot = folder:WaitForChild("Shot") -- BindableEvent for your own code: fir
 Art.index()
 Look.light()
 Look.bodycam()
+Cursor.make()
 Look.keys()
 Look.windows()
 Look.beams()
@@ -354,18 +356,18 @@ local function build(name, config)
 		s.Volume = volume
 		s.PlaybackSpeed = speed or 1
 		s.RollOffMinDistance = 12
-		s.SoundGroup = Echo.group
+		s.SoundGroup = Sounds.group
 		s.Parent = tip
 		return s
 	end
 	for event, sound in pairs({ PullOut = "PullOut", Reload = "Reload", grip_snap = "FoldingGrip", charge_back = "Bolt", slide_back = "Bolt", AimIn = "AimIn", AimOut = "AimOut", sup_turn = "SuppressorTurn", sup_turn2 = "SuppressorTurn", sup_off = "SuppressorOff", sup_seat = "SuppressorOn" }) do
-		local id = Echo.id(sound)
+		local id = Sounds.id(sound)
 		if id then
 			gun.sounds[event] = voice(id, 0.8)
 		end
 	end
 	for _, kind in ipairs({ "Shot", "ShotSuppressed" }) do
-		local id = Echo.id(kind)
+		local id = Sounds.id(kind)
 		if id and (kind == "Shot" or gun.rig.BareMuzzle) then
 			local list = {}
 			for i = 1, 5 do
@@ -666,6 +668,7 @@ local function shoot(cameraLook, velocity)
 	climb[5], climb[6] = climb[5] + up * (1 - config.ViewReturn), climb[6] + across * (1 - config.ViewReturn)
 	zoom = math.min(2 * config.ZoomKick, zoom + config.ZoomKick * config.Recoil)
 	jolt[2] = jolt[2] + (2 * math.random() - 1) * v * 260 * config.ViewKick ^ 0.5
+	Cursor.shot()
 	local voices = gun.sounds[gun.covered and "ShotSuppressed" or "Shot"]
 	if voices then
 		gun.voice = (gun.voice or 0) % #voices + 1
@@ -753,15 +756,19 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	Look.update(running, camera.ViewportSize.X)
 	dust.CFrame = CFrame.new(camera.CFrame.Position)
 	listen = listen + dt
-	Look.adapt(Echo.inside, dt)
+	Look.adapt(Sounds.inside, dt)
 	if listen &gt; 0.2 then
-		Echo.listen(camera.CFrame.Position, { camera, dust, player.Character }, listen)
+		Sounds.listen(camera.CFrame.Position, { camera, dust, player.Character }, listen)
 		listen = 0
 	end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart")
-	if not (humanoid and root and humanoid.Health &gt; 0) then
+	local alive = humanoid and root and humanoid.Health &gt; 0
+	local sitting = alive and humanoid.SeatPart ~= nil
+	local walk = alive and not sitting and root.AssemblyLinearVelocity or Vector3.new()
+	Cursor.update(dt, sitting or player.CameraMode == Enum.CameraMode.LockFirstPerson, not alive and 0 or sitting and 1 or 1 - aim, math.sqrt(walk.X * walk.X + walk.Z * walk.Z))
+	if not alive then
 		if gun then
 			gun.model.Parent = nil
 		end
@@ -1109,9 +1116,6 @@ task.spawn(function()
 	end
 end)
 
-pcall(function()
-	UserInputService.MouseIconEnabled = false -- no crosshair on a bodycam
-end)
 switchTo(Settings.StartWith)
 </ProtectedString></Properties></Item>
 <Item class="Script" referent="R2"><Properties><string name="Name">Server</string><bool name="Disabled">false</bool><token name="RunContext">1</token><ProtectedString name="Source">-- The world's side of the guns. Runs on the server: checks every shot, breaks glass and doors.
@@ -1772,155 +1776,79 @@ end
 
 return Ballistics
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R5"><Properties><string name="Name">Echo</string><ProtectedString name="Source">-- Feels for walls and a roof around the camera and shapes every sound with it:
--- inside a room shots ring and echo, in the open they are much louder and only roll back from far away.
-local SoundService = game:GetService("SoundService")
-local Echo = { inside = 0, size = 10, candidates = {} }
+<Item class="ModuleScript" referent="R5"><Properties><string name="Name">Cursor</string><ProtectedString name="Source">-- The cursor in the middle of the screen: a dot with four short lines. In first person it takes the place of the mouse arrow.
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
 
-local folder = script.Parent
-local Settings = require(folder:WaitForChild("Settings"))
+local Settings = require(script.Parent:WaitForChild("Settings"))
+local Cursor = {}
 
-local group = Instance.new("SoundGroup")
-group.Name = "FPS_Sounds"
-local reverb = Instance.new("ReverbSoundEffect")
-reverb.DryLevel = 0
-reverb.WetLevel = -80
-reverb.Parent = group
-local slap = Instance.new("EchoSoundEffect")
-slap.DryLevel = 0
-slap.WetLevel = -80
-slap.Parent = group
-group.Parent = SoundService
-Echo.group = group
+local screen, dot
+local lines = {}
+local WAYS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+local seen, gap, kick = 0, 0, 0
 
-local UP = { Vector3.new(0, 1, 0), Vector3.new(0.5, 0.86, 0), Vector3.new(-0.5, 0.86, 0), Vector3.new(0, 0.86, 0.5), Vector3.new(0, 0.86, -0.5) }
-local AROUND = {}
-for i = 1, 10 do
-	local a = i * math.pi / 5
-	table.insert(AROUND, Vector3.new(math.cos(a), 0.12, math.sin(a)))
-end
-local REACH = 110
-
-local params = RaycastParams.new()
-params.FilterType = Enum.RaycastFilterType.Exclude
-params.IgnoreWater = true
-
-local function feel(at, list)
-	local hits, far = 0, 0
-	for _, way in ipairs(list) do
-		local hit = workspace:Raycast(at, way * REACH, params)
-		if hit then
-			hits = hits + 1
-			far = far + (hit.Position - at).Magnitude
-		end
-	end
-	return hits / #list, hits &gt; 0 and far / hits or REACH
+local function bar(name)
+	local f = Instance.new("Frame")
+	f.Name = name
+	f.AnchorPoint = Vector2.new(0.5, 0.5)
+	f.BackgroundColor3 = Settings.CursorColor
+	f.BorderSizePixel = 0
+	local edge = Instance.new("UIStroke") -- a thin dark edge, so that you also see it in front of the sky
+	edge.Color = Color3.new(0, 0, 0)
+	edge.Thickness = 1
+	edge.Parent = f
+	f.Parent = screen
+	return { f, edge }
 end
 
--- called a few times per second
-function Echo.listen(at, ignore, dt)
-	params.FilterDescendantsInstances = ignore
-	local roof, high = feel(at, UP)
-	local walls, wide = feel(at, AROUND)
-	local goal = math.min(1, roof * 1.25) * math.min(1, 0.35 + walls * 0.9)
-	local soft = 1 - math.exp(-dt * 5) -- walking through a door takes a moment
-	Echo.inside = Echo.inside + (goal - Echo.inside) * soft
-	Echo.size = Echo.size + (math.max(high, wide) - Echo.size) * soft
-
-	local n, k = Echo.inside, Settings.Echo
-	local size = math.min(1, Echo.size / 45)
-	if k &lt;= 0 then
-		reverb.Enabled, slap.Enabled = false, false
-	else
-		-- inside: a hard concrete room. Outside: almost nothing comes back, only a long quiet roll
-		reverb.DecayTime = 0.9 + 2.9 * size * n + 0.9 * (1 - n)
-		reverb.Density = 0.55 + 0.45 * n
-		reverb.Diffusion = 0.6 + 0.3 * n
-		reverb.WetLevel = math.max(-80, -19 + 14 * n + 8 * math.log(k, 2))
-		slap.Delay = n &gt; 0.5 and 0.07 + 0.20 * size or 0.42 -- the far wall, or the houses on the other side of the yard
-		slap.Feedback = 0.12 + 0.30 * n
-		slap.WetLevel = math.max(-80, -17 + 5 * n + 8 * math.log(k, 2))
-	end
-	local loud = Settings.Loudness
-	group.Volume = loud.Outside + (loud.Inside - loud.Outside) * n
-end
-
------------------------------------------------------------------- sounds in the world
-local BUILT_IN = { -- quiet stand-ins that come with Roblox, until the numbers in Settings.Sounds are filled in
-	HitConcrete = { "collide.mp3", "collide.wav" },
-	HitWood = { "snap.mp3", "snap.wav" },
-	HitMetal = { "electronicpingshort.wav", "electronicpingshort.mp3" },
-	HitDirt = { "grass.mp3", "grass.ogg" },
-	GlassCrack = { "snap.mp3", "snap.wav" },
-	GlassShatter = { "Glassbreak.wav", "glassbreak.mp3" },
-	WoodBreak = { "snap.mp3", "snap.wav" },
-}
-
-function Echo.id(name)
-	local number = Settings.Sounds[name]
-	if number and number ~= 0 and number ~= "" then
-		return type(number) == "number" and string.format("rbxassetid://%.0f", number) or number
-	end
-	local list = BUILT_IN[name]
-	if not list then
-		return nil
-	end
-	for _, file in ipairs(list) do
-		local try = Echo.candidates[file]
-		if try and try.TimeLength &gt; 0 then
-			return try.SoundId
-		end
-	end
-	return nil
-end
-
--- which of the stand-ins exist in this version of Roblox?
-function Echo.prepare()
-	for name, list in pairs(BUILT_IN) do
-		if (Settings.Sounds[name] or 0) == 0 then
-			for _, file in ipairs(list) do
-				if not Echo.candidates[file] then
-					local s = Instance.new("Sound")
-					s.Name = file
-					s.SoundId = "rbxasset://sounds/" .. file
-					s.Parent = group
-					Echo.candidates[file] = s
-				end
-			end
-		end
-	end
-end
-
-local anchor
-function Echo.at(name, position, volume, speed)
-	local id = Echo.id(name)
-	if not id then
+function Cursor.make()
+	if not Settings.Cursor then
 		return
 	end
-	if not anchor then
-		anchor = Instance.new("Part")
-		anchor.Name = "FPS_Sounds"
-		anchor.Anchored, anchor.CanCollide, anchor.CanQuery, anchor.CanTouch, anchor.Transparency = true, false, false, false, 1
-		anchor.CFrame = CFrame.new(0, 0, 0)
-		anchor.Parent = workspace
+	screen = Instance.new("ScreenGui")
+	screen.Name = "Cursor"
+	screen.IgnoreGuiInset = true
+	screen.ResetOnSpawn = false
+	screen.DisplayOrder = 5
+	dot = bar("Dot")
+	dot[1].Position = UDim2.fromScale(0.5, 0.5)
+	dot[1].Size = UDim2.fromOffset(3, 3)
+	for i, way in ipairs(WAYS) do
+		lines[i] = bar("Line" .. i)
+		lines[i][1].Size = way[1] ~= 0 and UDim2.fromOffset(8, 2) or UDim2.fromOffset(2, 8)
 	end
-	local spot = Instance.new("Attachment")
-	spot.CFrame = CFrame.new(position)
-	spot.Parent = anchor
-	local s = Instance.new("Sound")
-	s.SoundId = id
-	s.Volume = volume or 0.6
-	s.PlaybackSpeed = (speed or 1) * (0.92 + 0.16 * math.random())
-	s.RollOffMode = Enum.RollOffMode.InverseTapered
-	s.RollOffMinDistance = 9
-	s.RollOffMaxDistance = 700
-	s.SoundGroup = group
-	s.Parent = spot
-	s:Play()
-	game:GetService("Debris"):AddItem(spot, 5)
+	screen.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 end
 
-return Echo
+-- a shot pushes the lines apart for a moment
+function Cursor.shot()
+	kick = math.min(12, kick + 5)
+end
+
+-- called every frame. first: you look through the eyes of your character. show: 1 = there, 0 = gone (you look through the sight). speed: how fast you walk
+function Cursor.update(dt, first, show, speed)
+	if UserInputService.MouseIconEnabled ~= (not first) then
+		UserInputService.MouseIconEnabled = not first
+	end
+	if not screen then
+		return
+	end
+	seen = seen + ((first and show or 0) - seen) * (1 - math.exp(-22 * dt))
+	kick = kick * math.exp(-11 * dt)
+	gap = gap + (math.min(speed, 24) * 0.35 - gap) * (1 - math.exp(-10 * dt))
+	screen.Enabled = seen &gt; 0.02
+	for i, way in ipairs(WAYS) do
+		local far = 10 + gap + kick
+		lines[i][1].Position = UDim2.new(0.5, way[1] * far, 0.5, way[2] * far)
+	end
+	for _, piece in ipairs({ dot, lines[1], lines[2], lines[3], lines[4] }) do
+		piece[1].BackgroundTransparency = 1 - 0.92 * seen
+		piece[2].Transparency = 1 - 0.55 * seen
+	end
+end
+
+return Cursor
 </ProtectedString></Properties></Item>
 <Item class="ModuleScript" referent="R6"><Properties><string name="Name">Glass</string><ProtectedString name="Source">-- Breaks a pane into shards around the point that was hit. Only sums, no parts: the same number gives the same shards on every screen.
 local Glass = {}
@@ -2187,7 +2115,7 @@ function Look.light()
 	end
 	for name, value in pairs({
 		Ambient = Color3.fromRGB(30, 34, 39), -- what reaches the dark corners inside. Low, because the windows and the sunny floor give real light
-		OutdoorAmbient = Color3.fromRGB(106, 118, 132),
+		OutdoorAmbient = Color3.fromRGB(128, 129, 131), -- grey, not blue
 		Brightness = 3.8,
 		ColorShift_Top = Color3.fromRGB(38, 24, 4), -- the sun is a little warm, the shadows stay cool
 		ColorShift_Bottom = Color3.fromRGB(0, 0, 0),
@@ -2217,6 +2145,12 @@ local exposure = Settings.Exposure.Inside
 function Look.adapt(inside, dt)
 	if not Settings.Lighting then
 		return
+	end
+	-- outside the blue sky must not paint everything in the shade blue; inside its light only comes through the windows
+	local sky = 0.35 + 0.65 * inside
+	if math.abs(Lighting.EnvironmentDiffuseScale - sky) &gt; 0.01 then
+		Lighting.EnvironmentDiffuseScale = sky
+		Lighting.EnvironmentSpecularScale = 0.45 + 0.55 * inside
 	end
 	local goal = Settings.Exposure.Outside + (Settings.Exposure.Inside - Settings.Exposure.Outside) * inside
 	exposure = exposure + (goal - exposure) * (1 - math.exp(-dt * 1.6))
@@ -2331,6 +2265,9 @@ function Look.bodycam()
 	if grain ~= "" and Settings.Grain &gt; 0 then
 		Look.grain = make("ImageLabel", { Name = "Grain", BackgroundTransparency = 1, Size = UDim2.new(1, 512, 1, 512), Image = grain, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(256, 256), ImageTransparency = 1 - math.min(1, 0.5 * Settings.Grain) }, screen)
 	end
+	if Settings.BodycamText == "" then
+		return
+	end
 	local lines = {}
 	for i = 1, 2 do
 		lines[i] = make("TextLabel", { Name = "Line" .. i, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0), TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = Color3.fromRGB(236, 240, 236), TextTransparency = 0.08, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0.72, Text = "" }, screen)
@@ -2348,6 +2285,9 @@ end
 -- called every frame with the running time
 local wide = 0
 function Look.update(t, width)
+	if Look.grain then
+		Look.grain.Position = UDim2.fromOffset(-math.random(0, 511), -math.random(0, 511))
+	end
 	if not Look.lines then
 		return
 	end
@@ -2364,9 +2304,6 @@ function Look.update(t, width)
 	Look.lines[1].Text = Look.clock(t)
 	Look.dot.Visible = t % 1 &lt; 0.55
 	Look.dot.Position = UDim2.new(1, -30 * k - Look.lines[1].TextBounds.X - 10 * k, 0, 34 * k)
-	if Look.grain then
-		Look.grain.Position = UDim2.fromOffset(-math.random(0, 511), -math.random(0, 511))
-	end
 end
 
 function Look.keys()
@@ -2830,11 +2767,15 @@ return {
 	EjectCases = true,
 	ScreenFlash = 1, -- how much the camera is dazzled by a shot, 0 = off
 
-	-- bodycam look: colour, dark corners, film grain and the text
+	-- the cursor in the middle of the screen. The mouse arrow is hidden in first person
+	Cursor = true,
+	CursorColor = Color3.fromRGB(240, 245, 240),
+
+	-- bodycam look: dark corners. Film grain (static) and the text are off
 	Bodycam = true,
-	BodycamText = "BODYCAM  UNIT 07",
+	BodycamText = "", -- "" = no text and no clock. For example "BODYCAM  UNIT 07"
 	BodycamStart = "14:07:31", -- the clock on the screen starts here
-	Grain = 1, -- 0 = off
+	Grain = 0, -- static on the picture, 0 = off
 
 	-- light and colour of the whole game. Set Lighting to false if you want to keep your own light
 	Lighting = true,
@@ -2845,7 +2786,6 @@ return {
 	BounceLight = 1, -- warm light that the sunny patches on the floor throw back into the room, 0 = off
 
 	-- sound: measured all the time by feeling for walls and a roof around you
-	Echo = 1, -- echo and reverb inside, 0 = off
 	Loudness = { Inside = 1, Outside = 1.9 }, -- shots in the open are much louder
 
 	-- bullets against the world
@@ -2869,7 +2809,138 @@ return {
 	Flip = false,
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R11"><Properties><string name="Name">World</string><ProtectedString name="Source">-- What everybody sees and hears when a bullet arrives: holes, dust, splinters and glass. Runs on every player's own computer.
+<Item class="ModuleScript" referent="R11"><Properties><string name="Name">Sounds</string><ProtectedString name="Source">-- All sounds of the guns and the range. Feels for walls and a roof around the camera: in the open shots are louder.
+-- There is no echo and no reverb anywhere, and Roblox's own room echo is switched off too.
+local SoundService = game:GetService("SoundService")
+local Sounds = { inside = 0, candidates = {} }
+
+local folder = script.Parent
+local Settings = require(folder:WaitForChild("Settings"))
+
+local group = Instance.new("SoundGroup")
+group.Name = "FPS_Sounds"
+group.Parent = SoundService
+SoundService.AmbientReverb = Enum.ReverbType.NoReverb
+for _, name in ipairs({ "ReverbEnabled", "AcousticSimulationEnabled" }) do -- newer settings, older versions of Roblox do not have them
+	pcall(function()
+		SoundService[name] = false
+	end)
+end
+Sounds.group = group
+
+local UP = { Vector3.new(0, 1, 0), Vector3.new(0.5, 0.86, 0), Vector3.new(-0.5, 0.86, 0), Vector3.new(0, 0.86, 0.5), Vector3.new(0, 0.86, -0.5) }
+local AROUND = {}
+for i = 1, 10 do
+	local a = i * math.pi / 5
+	table.insert(AROUND, Vector3.new(math.cos(a), 0.12, math.sin(a)))
+end
+local REACH = 110
+
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Exclude
+params.IgnoreWater = true
+
+local function feel(at, list)
+	local hits = 0
+	for _, way in ipairs(list) do
+		if workspace:Raycast(at, way * REACH, params) then
+			hits = hits + 1
+		end
+	end
+	return hits / #list
+end
+
+-- called a few times per second
+function Sounds.listen(at, ignore, dt)
+	params.FilterDescendantsInstances = ignore
+	local roof = feel(at, UP)
+	local walls = feel(at, AROUND)
+	local goal = math.min(1, roof * 1.25) * math.min(1, 0.35 + walls * 0.9)
+	local soft = 1 - math.exp(-dt * 5) -- walking through a door takes a moment
+	Sounds.inside = Sounds.inside + (goal - Sounds.inside) * soft
+
+	local loud = Settings.Loudness
+	group.Volume = loud.Outside + (loud.Inside - loud.Outside) * Sounds.inside
+end
+
+------------------------------------------------------------------ sounds in the world
+local BUILT_IN = { -- quiet stand-ins that come with Roblox, until the numbers in Settings.Sounds are filled in
+	HitConcrete = { "collide.mp3", "collide.wav" },
+	HitWood = { "snap.mp3", "snap.wav" },
+	HitMetal = { "electronicpingshort.wav", "electronicpingshort.mp3" },
+	HitDirt = { "grass.mp3", "grass.ogg" },
+	GlassCrack = { "snap.mp3", "snap.wav" },
+	GlassShatter = { "Glassbreak.wav", "glassbreak.mp3" },
+	WoodBreak = { "snap.mp3", "snap.wav" },
+}
+
+function Sounds.id(name)
+	local number = Settings.Sounds[name]
+	if number and number ~= 0 and number ~= "" then
+		return type(number) == "number" and string.format("rbxassetid://%.0f", number) or number
+	end
+	local list = BUILT_IN[name]
+	if not list then
+		return nil
+	end
+	for _, file in ipairs(list) do
+		local try = Sounds.candidates[file]
+		if try and try.TimeLength &gt; 0 then
+			return try.SoundId
+		end
+	end
+	return nil
+end
+
+-- which of the stand-ins exist in this version of Roblox?
+function Sounds.prepare()
+	for name, list in pairs(BUILT_IN) do
+		if (Settings.Sounds[name] or 0) == 0 then
+			for _, file in ipairs(list) do
+				if not Sounds.candidates[file] then
+					local s = Instance.new("Sound")
+					s.Name = file
+					s.SoundId = "rbxasset://sounds/" .. file
+					s.Parent = group
+					Sounds.candidates[file] = s
+				end
+			end
+		end
+	end
+end
+
+local anchor
+function Sounds.at(name, position, volume, speed)
+	local id = Sounds.id(name)
+	if not id then
+		return
+	end
+	if not anchor then
+		anchor = Instance.new("Part")
+		anchor.Name = "FPS_Sounds"
+		anchor.Anchored, anchor.CanCollide, anchor.CanQuery, anchor.CanTouch, anchor.Transparency = true, false, false, false, 1
+		anchor.CFrame = CFrame.new(0, 0, 0)
+		anchor.Parent = workspace
+	end
+	local spot = Instance.new("Attachment")
+	spot.CFrame = CFrame.new(position)
+	spot.Parent = anchor
+	local s = Instance.new("Sound")
+	s.SoundId = id
+	s.Volume = volume or 0.6
+	s.PlaybackSpeed = (speed or 1) * (0.92 + 0.16 * math.random())
+	s.RollOffMode = Enum.RollOffMode.InverseTapered
+	s.RollOffMinDistance = 9
+	s.RollOffMaxDistance = 700
+	s.SoundGroup = group
+	s.Parent = spot
+	s:Play()
+	game:GetService("Debris"):AddItem(spot, 5)
+end
+
+return Sounds
+</ProtectedString></Properties></Item>
+<Item class="ModuleScript" referent="R12"><Properties><string name="Name">World</string><ProtectedString name="Source">-- What everybody sees and hears when a bullet arrives: holes, dust, splinters and glass. Runs on every player's own computer.
 local Debris = game:GetService("Debris")
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -2877,7 +2948,7 @@ local Players = game:GetService("Players")
 local folder = script.Parent
 local Settings = require(folder:WaitForChild("Settings"))
 local Art = require(folder:WaitForChild("Art"))
-local Echo = require(folder:WaitForChild("Echo"))
+local Sounds = require(folder:WaitForChild("Sounds"))
 local Glass = require(folder:WaitForChild("Glass"))
 local World = {}
 
@@ -3077,7 +3148,7 @@ function World.static(hit, direction)
 		if math.random() &lt; 0.25 then
 			sparks(at, out, 5)
 		end
-		Echo.at("HitConcrete", at, 0.7)
+		Sounds.at("HitConcrete", at, 0.7)
 	elseif kind == "wood" then
 		local s = between(0.75, 1.05)
 		sticker("hole_wood" .. math.random(1, 3), at, n, s, s, 0, target, Color3.fromRGB(52, 34, 20))
@@ -3087,18 +3158,18 @@ function World.static(hit, direction)
 			sticker("exit_wood" .. math.random(1, 2), hit.exit, hit.exitNormal, s * 1.1, s * 1.1, 0, target, Color3.fromRGB(52, 34, 20))
 			chips(hit.exit, direction, 4, WOOD, Enum.Material.Wood, 4, 26)
 		end
-		Echo.at("HitWood", at, 0.7)
+		Sounds.at("HitWood", at, 0.7)
 	elseif kind == "metal" then
 		sticker("hole_metal1", at, n, 0.62, 0.62, between(0, 6.28), target)
 		sparks(at, out, math.random(9, 16))
-		Echo.at("HitMetal", at, 0.6)
+		Sounds.at("HitMetal", at, 0.6)
 	elseif kind == "dirt" then
 		cloud(at, n, Color3.fromRGB(108, 92, 70), 1.7, 10, 0.8)
 		chips(at, n, math.random(4, 7), Color3.fromRGB(78, 64, 48), Enum.Material.Ground, 1.4, 24)
-		Echo.at("HitDirt", at, 0.6)
+		Sounds.at("HitDirt", at, 0.6)
 	else
 		cloud(at, n, Color3.fromRGB(180, 172, 160), 0.7, 4, 0.5)
-		Echo.at("HitDirt", at, 0.4)
+		Sounds.at("HitDirt", at, 0.4)
 	end
 end
 
@@ -3118,7 +3189,7 @@ function World.door(piece, at, normal, exit, exitNormal, direction, broken)
 		cloud(p, n, WOOD, 0.6, 4, 0.5)
 		chips(p, n, 3, WOOD, Enum.Material.Wood, 4, 16)
 		chips(exit and cf:PointToWorldSpace(exit) or p, direction, 5, WOOD, Enum.Material.Wood, 5, 30)
-		Echo.at("HitWood", p, 0.8)
+		Sounds.at("HitWood", p, 0.8)
 	end
 	for i, b in ipairs(broken) do
 		if b.Parent and i &lt;= 6 then
@@ -3127,7 +3198,7 @@ function World.door(piece, at, normal, exit, exitNormal, direction, broken)
 		end
 	end
 	if #broken &gt; 0 then
-		Echo.at("WoodBreak", broken[1].Position, 1, 0.85)
+		Sounds.at("WoodBreak", broken[1].Position, 1, 0.85)
 	end
 end
 
@@ -3250,14 +3321,14 @@ function World.glass(pane, x, y, seed, broken, direction, power)
 		Lifetime = NumberRange.new(0.3, 0.9), Speed = NumberRange.new(4, 26), Drag = 3, Acceleration = Vector3.new(0, -60, 0), SpreadAngle = Vector2.new(46, 46),
 		Size = keys(0, 0.05, 1, 0.03), Transparency = keys(0, 0.2, 0.7, 0.5, 1, 1),
 	})
-	Echo.at(broken and "GlassShatter" or "GlassCrack", at, broken and 1.2 or 0.8, broken and 1 or 1.5)
+	Sounds.at(broken and "GlassShatter" or "GlassCrack", at, broken and 1.2 or 0.8, broken and 1 or 1.5)
 end
 
 -- somebody else fires
 function World.shot(shooter, gun, covered, origin)
 	if shooter ~= Players.LocalPlayer.UserId then
 		local config = Settings.Weapons[gun]
-		Echo.at(covered and "ShotSuppressed" or "Shot", origin, covered and config.SuppressedVolume or config.ShotVolume, config.ShotSpeed)
+		Sounds.at(covered and "ShotSuppressed" or "Shot", origin, covered and config.SuppressedVolume or config.ShotVolume, config.ShotSpeed)
 	end
 end
 
@@ -3284,15 +3355,15 @@ function World.start()
 			crack(pane, x, y, seed)
 		end
 	end
-	Echo.prepare()
+	Sounds.prepare()
 end
 
 return World
 </ProtectedString></Properties></Item>
-<Item class="RemoteEvent" referent="R12"><Properties><string name="Name">Fire</string></Properties></Item>
-<Item class="RemoteEvent" referent="R13"><Properties><string name="Name">Effects</string></Properties></Item>
-<Item class="BindableEvent" referent="R14"><Properties><string name="Name">Shot</string></Properties></Item>
-<Item class="Folder" referent="R47"><Properties><string name="Name">Weapons</string></Properties><Item class="Folder" referent="R31"><Properties><string name="Name">AR15</string></Properties><Item class="ModuleScript" referent="R15"><Properties><string name="Name">Rig</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit. Sizes and centres in studs, in the space of the bone that carries the part.
+<Item class="RemoteEvent" referent="R13"><Properties><string name="Name">Fire</string></Properties></Item>
+<Item class="RemoteEvent" referent="R14"><Properties><string name="Name">Effects</string></Properties></Item>
+<Item class="BindableEvent" referent="R15"><Properties><string name="Name">Shot</string></Properties></Item>
+<Item class="Folder" referent="R48"><Properties><string name="Name">Weapons</string></Properties><Item class="Folder" referent="R32"><Properties><string name="Name">AR15</string></Properties><Item class="ModuleScript" referent="R16"><Properties><string name="Name">Rig</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit. Sizes and centres in studs, in the space of the bone that carries the part.
 return {
 	Parts = {
 		["AR15_Trigger"] = { bone = "Trigger", size = { 0.07115, 0.32252, 0.11154 }, center = { 0.00000, -0.59434, 1.08462 } },
@@ -3343,7 +3414,7 @@ return {
 	Lens = { width = 0.35769, height = 0.25385, center = { 0.00000, 0.64712, 0.37212 } },
 }
 </ProtectedString></Properties></Item>
-<Item class="Folder" referent="R30"><Properties><string name="Name">Clips</string></Properties><Item class="ModuleScript" referent="R16"><Properties><string name="Name">AimFire</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="Folder" referent="R31"><Properties><string name="Name">Clips</string></Properties><Item class="ModuleScript" referent="R17"><Properties><string name="Name">AimFire</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 59.615385,
 	frames = 32,
@@ -3359,7 +3430,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R17"><Properties><string name="Name">AimIdle</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R18"><Properties><string name="Name">AimIdle</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 30.000000,
 	frames = 241,
@@ -3373,7 +3444,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R18"><Properties><string name="Name">AimIn</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R19"><Properties><string name="Name">AimIn</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 59.677419,
 	frames = 38,
@@ -3390,7 +3461,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R19"><Properties><string name="Name">AimOut</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R20"><Properties><string name="Name">AimOut</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 37,
@@ -3407,7 +3478,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R20"><Properties><string name="Name">Equip</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R21"><Properties><string name="Name">Equip</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 187,
@@ -3425,7 +3496,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R21"><Properties><string name="Name">Fire</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R22"><Properties><string name="Name">Fire</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 59.615385,
 	frames = 32,
@@ -3441,7 +3512,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R22"><Properties><string name="Name">Idle</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R23"><Properties><string name="Name">Idle</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 30.000000,
 	frames = 241,
@@ -3455,7 +3526,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R23"><Properties><string name="Name">Reload</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R24"><Properties><string name="Name">Reload</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 235,
@@ -3474,7 +3545,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R24"><Properties><string name="Name">ReloadEmpty</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R25"><Properties><string name="Name">ReloadEmpty</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 259,
@@ -3494,7 +3565,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R25"><Properties><string name="Name">Run</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R26"><Properties><string name="Name">Run</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 29.920000,
 	frames = 89,
@@ -3511,7 +3582,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R26"><Properties><string name="Name">Sprint</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R27"><Properties><string name="Name">Sprint</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 29.970000,
 	frames = 75,
@@ -3528,7 +3599,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R27"><Properties><string name="Name">SuppressorOff</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R28"><Properties><string name="Name">SuppressorOff</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 178,
@@ -3546,7 +3617,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R28"><Properties><string name="Name">SuppressorOn</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R29"><Properties><string name="Name">SuppressorOn</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 193,
@@ -3564,7 +3635,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R29"><Properties><string name="Name">Walk</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R30"><Properties><string name="Name">Walk</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 29.900000,
 	frames = 131,
@@ -3583,7 +3654,7 @@ return {
 </ProtectedString></Properties></Item>
 </Item>
 </Item>
-<Item class="Folder" referent="R46"><Properties><string name="Name">Deagle</string></Properties><Item class="ModuleScript" referent="R32"><Properties><string name="Name">Rig</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit. Sizes and centres in studs, in the space of the bone that carries the part.
+<Item class="Folder" referent="R47"><Properties><string name="Name">Deagle</string></Properties><Item class="ModuleScript" referent="R33"><Properties><string name="Name">Rig</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit. Sizes and centres in studs, in the space of the bone that carries the part.
 return {
 	Parts = {
 		["DE_Trigger"] = { bone = "Trigger", size = { 0.08846, 0.26832, 0.15184 }, center = { 0.00000, -0.47892, 0.08364 } },
@@ -3616,7 +3687,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="Folder" referent="R45"><Properties><string name="Name">Clips</string></Properties><Item class="ModuleScript" referent="R33"><Properties><string name="Name">AimFire</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="Folder" referent="R46"><Properties><string name="Name">Clips</string></Properties><Item class="ModuleScript" referent="R34"><Properties><string name="Name">AimFire</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 59.782609,
 	frames = 56,
@@ -3633,7 +3704,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R34"><Properties><string name="Name">AimIdle</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R35"><Properties><string name="Name">AimIdle</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 30.000000,
 	frames = 241,
@@ -3647,7 +3718,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R35"><Properties><string name="Name">AimIn</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R36"><Properties><string name="Name">AimIn</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 59.677419,
 	frames = 38,
@@ -3662,7 +3733,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R36"><Properties><string name="Name">AimOut</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R37"><Properties><string name="Name">AimOut</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 37,
@@ -3677,7 +3748,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R37"><Properties><string name="Name">Equip</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R38"><Properties><string name="Name">Equip</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 166,
@@ -3694,7 +3765,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R38"><Properties><string name="Name">Fire</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R39"><Properties><string name="Name">Fire</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 59.782609,
 	frames = 56,
@@ -3711,7 +3782,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R39"><Properties><string name="Name">Idle</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R40"><Properties><string name="Name">Idle</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 30.000000,
 	frames = 241,
@@ -3725,7 +3796,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R40"><Properties><string name="Name">Reload</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R41"><Properties><string name="Name">Reload</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 181,
@@ -3742,7 +3813,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R41"><Properties><string name="Name">ReloadEmpty</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R42"><Properties><string name="Name">ReloadEmpty</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 60.000000,
 	frames = 199,
@@ -3760,7 +3831,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R42"><Properties><string name="Name">Run</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R43"><Properties><string name="Name">Run</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 29.920000,
 	frames = 89,
@@ -3775,7 +3846,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R43"><Properties><string name="Name">Sprint</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R44"><Properties><string name="Name">Sprint</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 29.970000,
 	frames = 75,
@@ -3790,7 +3861,7 @@ return {
 	},
 }
 </ProtectedString></Properties></Item>
-<Item class="ModuleScript" referent="R44"><Properties><string name="Name">Walk</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
+<Item class="ModuleScript" referent="R45"><Properties><string name="Name">Walk</string><ProtectedString name="Source">-- made by scripts/export_game.py, do not edit
 return {
 	fps = 29.900000,
 	frames = 131,

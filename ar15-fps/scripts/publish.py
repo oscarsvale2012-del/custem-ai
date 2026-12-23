@@ -37,10 +37,11 @@ def upload(path, name, sort, mime, creator):
     r = op['response']; print(f'  {name} -> {r["assetId"]}', (r.get('moderationResult') or {}).get('moderationState', ''), flush=True); return int(r['assetId'])
 
 
-def split(glb, out, name='FPS_Models'):
-    """parts of the 3D file below the limit; meshes that share pictures stay together"""
+def split(glb, out, name='FPS_Models', skip='-'):
+    """parts of the 3D file below the limit; meshes that share pictures stay together. skip = names that start like this stay at home"""
     j, _ = merge_glb.read(glb); size = lambda v: j['bufferViews'][v]['byteLength']; groups = {}
     for n in j['nodes']:
+        if n['name'].startswith(skip): continue
         pics, geo = set(), 0
         for p in j['meshes'][n['mesh']]['primitives']:
             geo += sum(size(j['accessors'][a]['bufferView']) for a in (*p['attributes'].values(), p['indices'])); stack = [j['materials'][p['material']]]
