@@ -89,7 +89,7 @@ def calm():
         if im['name'].endswith(('_n', '_normal')): continue
         v = j['bufferViews'][im['bufferView']]; a = v.get('byteOffset', 0); p = Image.open(io.BytesIO(b[28 + n:][a:a + v['byteLength']])).convert('RGBA').resize((128, 128)); q = np.asarray(p, float).reshape(-1, 4)
         R, G, B, A = q.T; red[im['name']] = float(((R > 45) & (R > 2.2 * G) & (R > 2.2 * B) & (A > 40)).mean())
-    much = {k: round(v, 3) for k, v in red.items() if v > .012}; ok('no red pictures, only the orange of the muzzle flash', set(much) <= {'flash_front', 'flash_side'}, f'{len(red)} looked at, {much}')
+    much = {k: round(v, 3) for k, v in red.items() if v > .012}; ok('no red pictures at all', not much, f'{len(red)} looked at, {much}')
 
 
 def look():

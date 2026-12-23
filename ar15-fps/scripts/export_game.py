@@ -154,6 +154,8 @@ def main():
     bpy.context.view_layer.update()
     gun.op(obs + [ra, la])
     bpy.ops.export_scene.gltf(filepath=os.path.join(out, NAME + '_Viewmodel.glb'), use_selection=True, export_apply=True, export_tangents=True, export_image_format='JPEG', export_image_quality=95, export_animations=False, export_yup=True)
+    import merge_glb                                   # once through here as well: no bright red data pictures in any file
+    vm = os.path.join(out, NAME + '_Viewmodel.glb'); merge_glb.merge(vm + '.new', [vm]); os.replace(vm + '.new', vm)
     # skinned version with every clip as a take, for Blender, Unity, Unreal or Roblox's own animation importer
     ob, cam, lib, _ = rig.assemble(gb, tex, showreel=False)
     keep = [o for o in bpy.data.objects if o.type == 'MESH']

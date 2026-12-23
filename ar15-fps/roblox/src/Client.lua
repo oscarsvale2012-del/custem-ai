@@ -252,7 +252,7 @@ local function updateEffects(gun, gunCFrame, eye, dt)
 			c.part.CFrame = cf
 			local tile = hot and c.tile or (c.tile + 5) % 16
 			c.image.ImageRectOffset = Vector2.new(tile % 4 * 256, math.floor(tile / 4) * 256)
-			c.image.ImageColor3 = hot and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(255, 170, 110)
+			c.image.ImageColor3 = hot and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(255, 220, 170)
 			c.image.ImageTransparency = hot and 0 or 0.45
 			c.gui.Brightness = hot and 6 or 1.6
 		end

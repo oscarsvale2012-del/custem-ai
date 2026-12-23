@@ -83,7 +83,7 @@ Roblox checks every picture that is imported. There is still shooting in the gam
 * **Doors** are built from 40 pieces. A piece breaks out after three hits, you can shoot and look through the hole, and whatever loses its hold falls.
 * Glass and doors come back after a while.
 * **Sound** depends on where you are: the script feels for walls and a roof around the camera. Inside there is echo, the bigger the room the longer. Outside shots are about twice as loud, with a long roll.
-* **Light**: low sun from the window side, real shadows, light beams in the dust, cool shadows and warm highlights. The camera adapts: outside you are blinded for a moment.
+* **Light**: low sun from the window side with real shadows, soft blue light from the sky through every window, warm light from the sunny patches on the floor, light beams in the dust. The muzzle flash lights up the room and throws shadows. The camera adapts: outside you are blinded for a moment.
 * **Scope**: clear glass, a little dark, with a black rounded rim. The red dot is a real reflex dot: it is drawn where the aiming line crosses the glass, so it stays on the target when the gun moves and leaves the glass when your eye is off-axis.
 * **Server**: damage is decided on the server. It ignores shots from too far away or faster than the gun can fire. `FPS_Guns > Shot` fires `(origin, direction, gun name)` for your own scripts. `HurtPlayers` decides whether players can hurt each other.
 
@@ -98,8 +98,13 @@ rig `Viewmodel` and pick one in the Action editor. `Showreel` plays them all as 
 * **Deagle grip**: both hands stay on the gun while standing, walking, running, sprinting, aiming and shooting.
 * **Weight**: the muzzle stays behind when the hands speed up and swings past when they stop. Magazine, folding grip and charging handle rattle, elbows swing after the hands.
 
-In the game a second layer reacts to what you do: the gun hangs back when you turn, start, stop or strafe, floats in a jump, and sinks when
-you land. `SwayAmount`, `JiggleAmount` and `ShakeAmount` in `Settings` set how much, 0 switches it off.
+In the game a second layer reacts to what you do. The gun turns around the right hand, not around your eye: when you turn, the muzzle stays behind and swings past.
+It hangs back when you start, stop or strafe, floats in a jump, sinks when you land, and goes up and down with your breath after a sprint. In front of a wall it is pulled in and the muzzle goes up.
+`Weight` of each gun sets how heavy it feels: the rifle answers slowly and swings long, the Deagle is quicker. `SwayAmount`, `JiggleAmount`, `WallAmount` and `ShakeAmount` in `Settings` set how much, 0 switches it off.
+
+* **No cuts between movements**: every new movement starts from where the hands are and with the speed they have. You can tap the aim key as wildly as you like.
+* **One stride**: walking, running and sprinting share the same steps, and the steps follow your real speed.
+* **Real size**: the gun is as long in the world as a real one (`GunScale`), so it stands in the same light as you and does not reach through walls.
 
 ## Muzzle flash
 
@@ -109,6 +114,12 @@ short dazzle of the camera. After the last shot the barrel keeps smoking for a m
 of five flames bursts from the flash hider; the Deagle throws a fireball and two more flames out of the slots on top of the barrel.
 
 ## Recoil
+
+Each gun has a character of its own:
+
+* **AR-15**: a shove, not a flip. Three quick beats: the bullet leaves (straight back into the shoulder), the bolt hits the end of its travel (second shove, the muzzle rises 3 degrees), the bolt slams home (the gun nods). It is quiet again after 0.2 seconds.
+* **Deagle**: the whole gun flips up 20 degrees around the wrists, hangs there, and the arms haul it back down in about 0.4 seconds, a little too far.
+* **Bursts**: the second to fifth round climb the most, then the shoulder has got hold of it. Sideways the aim wanders instead of fluttering. Without the suppressor the rifle kicks harder.
 
 `Fire` and `AimFire` hold one shot from bang to rest. The game does not simply play them: it adds the movement of every single round to
 whatever the hands are doing. So you can shoot while walking, aiming or in full auto, the kicks build up, and everything settles smoothly.
@@ -144,4 +155,6 @@ cargo run --release --manifest-path scripts/to_binary/Cargo.toml roblox/Bodycam_
 python tests/run.py AR15 ; python tests/run.py Deagle ; python tests/run.py both
 python tests/play.py glass ; python tests/play.py door ; python tests/play.py server ; python tests/play.py calm ; python tests/play.py look ; python tests/play.py plain ; python tests/play.py cloud
 python tests/publish.py
+
+python tests/film.py record rifle rifle.json ; python tests/film.py render rifle.json frames 960 540 24 ; python tests/film.py cut film.mp4 1280x720 rifle.json frames      # a film of the game scripts at work
 ```

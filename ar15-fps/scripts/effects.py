@@ -153,6 +153,11 @@ def sheet(tiles, n):
     return s
 
 
+def warm(a):
+    """burning powder gas is yellow to orange, never red (and a red splash is a picture nobody wants in a game). The channels are blue, green, red"""
+    a = a.copy(); r = np.maximum(a[..., 2], 1e-3); q = (a[..., 1] / r).clip(0, 1); a[..., 1] = r * (.56 + .37 * q); a[..., 0] = r * (.20 + .62 * (a[..., 0] / r).clip(0, 1)); return a
+
+
 def save(p, a):
     a = a.copy(); solid = a[..., 3] > .004                                              # colour also under the clear parts, or edges turn dark when made smaller
     fill = cv2.GaussianBlur(np.where(solid[..., None], a[..., :3], 0), (0, 0), 6) / np.maximum(cv2.GaussianBlur(solid.astype(np.float32), (0, 0), 6), 1e-3)[..., None]
@@ -162,7 +167,7 @@ def save(p, a):
 
 if __name__ == '__main__':
     out = sys.argv[1]; os.makedirs(out, exist_ok=True); what = sys.argv[2:] or ['front', 'side', 'smoke', 'spark']; cv2.setNumThreads(1)
-    if 'front' in what: save(out + '/flash_front.png', sheet([front(i) for i in range(16)], 4))
-    if 'side' in what: save(out + '/flash_side.png', sheet([side(i) for i in range(16)], 4))
+    if 'front' in what: save(out + '/flash_front.png', warm(sheet([front(i) for i in range(16)], 4)))
+    if 'side' in what: save(out + '/flash_side.png', warm(sheet([side(i) for i in range(16)], 4)))
     if 'smoke' in what: save(out + '/smoke.png', sheet(smoke(), 8))
     if 'spark' in what: save(out + '/spark.png', spark())

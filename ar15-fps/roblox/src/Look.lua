@@ -130,13 +130,13 @@ function Look.windows()
 	windows(function(model, spot, way)
 		if Settings.SkyLight > 0 then
 			lamp(model, "SkyLight", Vector3.new(0.1, 4.2, 7.4), spot.CFrame * CFrame.new(-5.3, 5.4, -9.2), Enum.NormalId.Right,
-				{ Brightness = 0.95 * Settings.SkyLight, Range = 20, Angle = 150, Color = Color3.fromRGB(186, 210, 236), Shadows = true })
+				{ Brightness = 1.6 * Settings.SkyLight, Range = 24, Angle = 150, Color = Color3.fromRGB(186, 210, 236), Shadows = true })
 		end
 		if Settings.BounceLight > 0 and way.X > 0.2 and way.Y < -0.1 then
 			local far = math.min(5.4 / -way.Y, 9.6 / way.X) -- where the middle of the window lands on the floor, or low on the wall
 			local at = Vector3.new(-5.4, 5.4, -9.2) + way * far
 			lamp(model, "BounceLight", Vector3.new(3.4, 0.1, 6), spot.CFrame * CFrame.new(math.min(at.X, 3.6), 0.12, at.Z), Enum.NormalId.Top,
-				{ Brightness = 0.6 * Settings.BounceLight, Range = 12, Angle = 170, Color = Color3.fromRGB(255, 218, 172), Shadows = false })
+				{ Brightness = 0.9 * Settings.BounceLight, Range = 13, Angle = 170, Color = Color3.fromRGB(255, 218, 172), Shadows = false })
 		end
 	end)
 end
