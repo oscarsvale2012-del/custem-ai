@@ -23,6 +23,16 @@ Do not use an `.fbx` for this: only the `.glb` carries the full colours.
 | `E` | open and close a door |
 | `Shift` / `Ctrl` | sprint / walk |
 
+## Or publish it without Studio
+
+`scripts/publish.py` uploads the 3D files with Roblox Open Cloud and puts the finished place into a game you already have. The game then loads its models
+by itself (`Models` in `Settings`), so nothing has to be imported by hand. It needs an API key with the rights *assets: read, write* and
+*universe-places: write* for that one game.
+
+```
+python scripts/publish.py roblox PLACE_ID saved            # `published` instead of `saved` makes it the live version, --sounds uploads sounds/World too
+```
+
 ## Put it into your own game
 
 1. Import `FPS_Models.glb` as above.
@@ -134,5 +144,6 @@ python scripts/roblox_api.py node_modules/@rbxts/types api.json                 
 python scripts/place.py roblox api.json
 
 python tests/run.py AR15 ; python tests/run.py Deagle ; python tests/run.py both
-python tests/play.py glass ; python tests/play.py door ; python tests/play.py dummy ; python tests/play.py look ; python tests/play.py plain
+python tests/play.py glass ; python tests/play.py door ; python tests/play.py dummy ; python tests/play.py look ; python tests/play.py plain ; python tests/play.py cloud
+python tests/publish.py
 ```

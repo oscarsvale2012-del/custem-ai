@@ -37,7 +37,7 @@ local function group(name)
 end
 
 ------------------------------------------------------------------ put the imported models in their places
-Art.collect()
+Art.collect(Settings.Models)
 local missing = {}
 local function piece(name)
 	local part, place = Art.piece(name, Kit[name], Art.turn("World", Kit))

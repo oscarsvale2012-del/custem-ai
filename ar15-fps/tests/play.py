@@ -1,10 +1,10 @@
 """The range in the stand-in for Roblox: glass, doors, dummies, blood, sounds, echo, light, bodycam text.
-python play.py glass|door|dummy|look|plain        (every part runs on its own)"""
+python play.py glass|door|dummy|look|plain|cloud        (every part runs on its own)"""
 import sys, os, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game as world
 PART = sys.argv[1]; bad = 0
-L, g, S, folder, client = world.world(imported=PART != 'plain', turned=180 if PART == 'door' else 0)
+L, g, S, folder, client = world.world(imported={'plain': False, 'cloud': 'cloud'}.get(PART, True), turned=180 if PART == 'door' else 0)
 warned = [*g.warnings.values()]
 
 
@@ -116,7 +116,14 @@ def plain():
     F = folder.Fire; V = g.Vector3.new; g.stand(0, 4.5, -31, 0, 0); g.frame(1 / 60); F.FireServer(F, V(0, 4.5, -31), V(5.9, .6, .1).Unit, 'AR15', True); run(1); ok('doors of plain boards work too', 'door' in kinds(sent()), str(kinds(sent())))
 
 
-client(); run(3); warned = [*g.warnings.values()]
+def cloud():
+    """the published game: nothing was imported by hand, the server loads the uploaded files"""
+    ok('all models came in, a failed download was tried again', g.count('Skin') > 40 and len(warned) == 2 and all('try 1' in w for w in warned), str(warned)[:150])
+    ok('the gun is there with its colours', bool(g.shown()) and g.partClear('AR15_Receiver') == 0)
+    m = shoot((-5.72, 5.5, -22), (0, 4.5, -20)); ok('and it shoots', kinds(m)[1] == 'glass', str(kinds(m)))
+
+
+client(); run(6 if PART == 'cloud' else 3); warned = [*g.warnings.values()]
 globals()[PART]()
-if PART != 'plain': ok('no warnings', not warned and not [*g.warnings.values()], str(warned)[:200])
+if PART not in ('plain', 'cloud'): ok('no warnings', not warned and not [*g.warnings.values()], str(warned)[:200])
 print(PART, 'all good' if not bad else f'{bad} FAILED'); sys.exit(bad > 0)

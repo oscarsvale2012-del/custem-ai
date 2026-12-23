@@ -17,19 +17,47 @@ local function ours(part)
 end
 
 -- server: gather everything in one place before the players come in
-function Art.collect()
+function Art.collect(uploaded)
 	local folder = ReplicatedStorage:FindFirstChild(FOLDER)
 	if not folder then
 		folder = Instance.new("Folder")
 		folder.Name = FOLDER
 		folder.Parent = ReplicatedStorage
 	end
-	for _, place in ipairs({ workspace, ReplicatedStorage, game:GetService("ServerStorage") }) do
+	local count = 0
+	local function gather(place)
 		for _, d in ipairs(place:GetDescendants()) do
 			if d:IsA("BasePart") and d.Parent ~= folder and ours(d) then
 				d.Anchored = true
 				d.Parent = folder
+				count = count + 1
 			end
+		end
+	end
+	for _, place in ipairs({ workspace, ReplicatedStorage, game:GetService("ServerStorage") }) do
+		gather(place)
+	end
+	if count == 0 and #folder:GetChildren() == 0 and #uploaded > 0 then
+		local waiting = #uploaded
+		for _, id in ipairs(uploaded) do
+			task.spawn(function()
+				for try = 1, 4 do
+					local ok, model = pcall(function()
+						return game:GetService("InsertService"):LoadAsset(id)
+					end)
+					if ok and model then
+						gather(model)
+						model:Destroy()
+						break
+					end
+					warn("FPS_Guns: the 3D file " .. id .. " did not load (try " .. try .. "): " .. tostring(model))
+					task.wait(try)
+				end
+				waiting = waiting - 1
+			end)
+		end
+		while waiting > 0 do
+			task.wait()
 		end
 	end
 	folder:SetAttribute("Ready", true)
@@ -43,7 +71,7 @@ function Art.index()
 		return
 	end
 	if RunService:IsClient() then
-		local limit = os.clock() + 20
+		local limit = os.clock() + 60
 		while not folder:GetAttribute("Ready") and os.clock() < limit do
 			task.wait(0.1)
 		end

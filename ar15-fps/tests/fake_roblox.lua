@@ -242,6 +242,13 @@ function F.AddTag(a, b, c) if c then tags[c] = tags[c] or {} table.insert(tags[c
 function F.HasTag(_, o, t) return tags[t] ~= nil and table.find(tags[t], o) ~= nil end
 function F.GetTagged(_, t) return { unpack(tags[t] or {}) } end
 local groups = {}
+local tries = {}
+function F.LoadAsset(_, id) -- the first try fails, as it can happen on a real server
+	task.wait(0.3)
+	tries[id] = (tries[id] or 0) + 1
+	if tries[id] == 1 and id % 2 == 1 then error("HTTP 502") end
+	return assert(cloud[id], "no such asset")
+end
 function F.RegisterCollisionGroup(_, n) assert(not groups[n]) groups[n] = true end
 function F.CollisionGroupSetCollidable(_, a, b, x) assert(groups[a] and groups[b] and realType(x) == "boolean") end
 function F.Create(_, o, t, goal) assert(typeof(t) == "TweenInfo") for k, v in pairs(goal) do check(o, k, v) end local w = make("Tween") rawset(w, "_goal", { o, goal }) return w end

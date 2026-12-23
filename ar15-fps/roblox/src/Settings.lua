@@ -31,6 +31,10 @@ local Sounds = {
 return {
 	Sounds = Sounds,
 
+	-- numbers of the 3D files when they were uploaded with scripts/publish.py: the game then loads them by itself.
+	-- Empty = you imported FPS_Models.glb by hand
+	Models = {},
+
 	-- keys (each gun has its own key further down; pressing the key of the gun you hold puts it away)
 	AimKey = Enum.UserInputType.MouseButton2,
 	FireKey = Enum.UserInputType.MouseButton1,

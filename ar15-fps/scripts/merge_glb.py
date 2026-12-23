@@ -6,15 +6,16 @@ def read(p):
     b = open(p, 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; return json.loads(b[20:20 + n]), b[28 + n:]
 
 
-def main():
+def merge(target, files, want=None):
+    """want = only these names"""
     out = {'asset': {'version': '2.0', 'generator': 'custem-ai'}, 'scene': 0, 'scenes': [{'name': 'FPS_Models', 'nodes': []}], 'buffers': [{}]}; blob = bytearray(); names = set(); ext = set()
     keys = ('bufferViews', 'accessors', 'images', 'samplers', 'textures', 'materials', 'meshes', 'nodes')
     for k in keys: out[k] = []
-    for f in sys.argv[2:]:
+    for f in files:
         j, data = read(f); o = {}
         ext |= set(j.get('extensionsUsed', []))
         used = {k: set() for k in keys}                                   # copy only what the kept nodes need
-        nodes = [i for i, n in enumerate(j['nodes']) if n['name'] not in names]; assert not any('children' in j['nodes'][i] for i in nodes); used['nodes'] = set(nodes)
+        nodes = [i for i, n in enumerate(j['nodes']) if n['name'] not in names and (want is None or n['name'] in want)]; assert not any('children' in j['nodes'][i] for i in nodes); used['nodes'] = set(nodes)
 
         def tex(d):
             for k, v in d.items():
@@ -46,8 +47,9 @@ def main():
     if ext: out['extensionsUsed'] = sorted(ext)
     while len(blob) % 4: blob.append(0)
     out['buffers'][0]['byteLength'] = len(blob); t = json.dumps(out, separators=(',', ':')).encode(); t += b' ' * (-len(t) % 4)
-    with open(sys.argv[1], 'wb') as w: w.write(struct.pack('<4sII', b'glTF', 2, 28 + len(t) + len(blob)) + struct.pack('<II', len(t), 0x4E4F534A) + t + struct.pack('<II', len(blob), 0x004E4942) + blob)
-    print(sys.argv[1], len(out['nodes']), 'models', len(out['images']), 'pictures', round((28 + len(t) + len(blob)) / 1e6, 1), 'MB')
+    with open(target, 'wb') as w: w.write(struct.pack('<4sII', b'glTF', 2, 28 + len(t) + len(blob)) + struct.pack('<II', len(t), 0x4E4F534A) + t + struct.pack('<II', len(blob), 0x004E4942) + blob)
+    print(target, len(out['nodes']), 'models', len(out['images']), 'pictures', round((28 + len(t) + len(blob)) / 1e6, 1), 'MB')
 
 
-main()
+if __name__ == '__main__':
+    merge(sys.argv[1], sys.argv[2:])

@@ -40,15 +40,20 @@ def world(imported=True, turned=0, scale=.28, at=(0, 4.5, -4)):
         for c in node.findall('Item'): build(c, o)
     for n in ET.parse(GAME + '/Bodycam_Range.rbxlx').getroot().findall('Item'):
         build(n, None)
-    if imported:
-        m = g.new('Model', 'FPS_Models', g.workspace); a = np.radians(turned); R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
-        for n, (c, s, pic) in meshes(GAME + '/FPS_Models.glb').items():   # some settings of the importer turn everything around: the mesh inside is turned, the part itself is not
+    def bring(m, part=0, parts=1):
+        a = np.radians(turned); R = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+        for i, (n, (c, s, pic)) in enumerate(meshes(GAME + '/FPS_Models.glb').items()):   # some settings of the importer turn everything around: the mesh inside is turned, the part itself is not
+            if i % parts != part: continue
             p = g.new('MeshPart', n, m); q = np.abs(R @ s); g.put(p, 'Mesh', n)
             g.put(p, 'Size', E(table([float(max(x, 1e-3) * scale) for x in q]))); g.put(p, 'CFrame', C(table([*map(float, R @ c * scale), 1, 0, 0, 0, 1, 0, 0, 0, 1])))
             if pic: g.skin(p, 'rbxassetid://' + pic)
+        return m
+    folder = g.game.GetService(g.game, 'ReplicatedStorage').FPS_Guns; settings = g.require(folder.Settings)
+    if imported == 'cloud':                                              # uploaded with publish.py: the game loads them by itself
+        settings.Models = table([101, 102, 103, 104]); g.cloud = table({101 + i: bring(g.new('Model', 'Asset', None), i, 4) for i in range(4)})
+    elif imported: bring(g.new('Model', 'FPS_Models', g.workspace))
     g.enter(*at)
-    S = dict(scripts); folder = g.game.GetService(g.game, 'ReplicatedStorage').FPS_Guns
+    S = dict(scripts)
     g.watchShots(folder.Shot)
     g.runScript(S['Server'], True)
-    settings = g.require(folder.Settings)
     return L, g, settings, folder, lambda: g.runScript(S['Client'], False)

@@ -2,7 +2,7 @@
 Every class the scripts and the place use, with all its real properties, methods and events, for the tests."""
 import json, sys, re, glob, os
 D = json.load(open(sys.argv[1])); D['enums']['KeyCode'].setdefault('Unknown', 0); C = D['classes']; H = os.path.dirname(os.path.abspath(__file__))
-src = ''.join(open(f).read() for f in glob.glob(H + '/../roblox/src/*.lua')) + open(H + '/place.py').read() + ' Folder ModuleScript MeshPart Shirt Player Players Camera Terrain RunService UserInputService CollectionService PhysicsService TweenService Debris ContentProvider SurfaceAppearance Workspace Tween Script '
+src = ''.join(open(f).read() for f in glob.glob(H + '/../roblox/src/*.lua')) + open(H + '/place.py').read() + ' InsertService Folder ModuleScript MeshPart Shirt Player Players Camera Terrain RunService UserInputService CollectionService PhysicsService TweenService Debris ContentProvider SurfaceAppearance Workspace Tween Script '
 used = {c for c in re.findall(r'[A-Z]\w+', src) if c in C}
 todo = list(used)
 while todo:
