@@ -16,8 +16,8 @@ A.PIV = mm(0, -52, -62)
 eye = (REAR[1] + 62) * math.cos(TH) - (REAR[0] + 52) * math.sin(TH)
 A.HIP = v(.046, .334, -.112, 1.8, -1.8, 3.2)                             # both arms out, gun almost in the middle
 A.ADS = v(0, .285, -eye * .001, -math.degrees(TH), 0, 0)
-A.RUN = v(.046, .318, -.158, 9.0, 5.0, 12.0)
-A.SPRINT = v(.132, .290, -.150, 38.0, 8.0, 12.0)
+A.RUN = v(.048, .312, -.128, 10.0, 6.0, 13.0)
+A.SPRINT = v(.060, .296, -.118, 27.0, 14.0, 27.0)                        # close to the chest, muzzle up and to the left
 A.TILT = v(.098, .378, -.066, 21.0, 46.0, 20.0)                          # turned in the wrist: the bottom of the grip looks at the left hand
 A.STOW = v(.250, .130, -.540, -78.0, 6.0, 10.0)
 RK = v(.066, .352, -.088, 7.0, -13.0, 9.0)                               # in front of the chest, top turned to the left hand
@@ -67,15 +67,9 @@ A.shot_delta, A.cycle = shot_delta, cycle
 
 
 def sprint():
-    """one hand on the gun, muzzle up; the left arm pumps against it"""
+    """both hands stay on the gun: pulled in to the chest, muzzle up and across, and the whole triangle of the arms swings with the shoulders"""
     f = 1.62
-    k = A.loop_clip('Sprint', 4 / f, A.SPRINT, 1.2, 1.8, f, (.0220, .0200, .0240, 6.0, 5.0, 5.0), (.015, 0, .0250, 1.05, 1.55, 1.05), 31, 1.5)
-    p = 2 * math.pi * f * k.t
-    k.lfree[:] = 1
-    s = np.sin(p + .35 + .25 * np.sin(p))
-    k.lcam = np.c_[-.185 + .050 * s, .400 + .085 * s, -.235 + .080 * s + .012 * np.cos(2 * p)]
-    k.lcam[-1] = k.lcam[0]
-    return k
+    return A.loop_clip('Sprint', 4 / f, A.SPRINT, 1.2, 1.8, f, (.0260, .0110, .0190, 3.6, 6.2, 5.6), (.015, 0, .0250, 1.05, 1.55, 1.05), 31, 1.6, .75)
 
 
 A.sprint = sprint

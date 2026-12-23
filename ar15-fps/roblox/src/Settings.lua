@@ -24,6 +24,8 @@ return {
 			MagazineSize = 30,
 			RoundsPerMinute = 750,
 			Automatic = true,
+			DrawSpeed = 1, -- pull-out: 1 = as in the preview, 1.5 = half as fast again
+			ReloadSpeed = 1,
 			AimFov = 34,
 			AimBlur = 0.4, -- 0 = off; how soft the gun gets while you look through the sight
 
@@ -41,6 +43,7 @@ return {
 				mag_touch = "",
 				mag_seat = "",
 				slap = "",
+				charge_back = "",
 				bolt_release = "",
 				cloth = "",
 				grip_snap = "",
@@ -53,6 +56,8 @@ return {
 			MagazineSize = 7,
 			RoundsPerMinute = 210, -- the fastest you can click
 			Automatic = false,
+			DrawSpeed = 1, -- pull-out: 1 = as in the preview, 1.5 = half as fast again
+			ReloadSpeed = 1,
 			AimFov = 34,
 			AimBlur = 0,
 
@@ -87,11 +92,18 @@ return {
 	-- feel
 	ShakeAmount = 1, -- camera shake from the animations, 0 = off
 	SwayAmount = 1, -- how much the gun lags behind when you look around
+	JiggleAmount = 1, -- weight of the gun when you start, stop, strafe, jump and land, and how much hands and loose parts wiggle. 0 = off
 	TurnBlur = 4, -- 0 = off; motion blur when you turn quickly
 
 	-- smoke, flash and flying cases
 	MuzzleEffects = true,
 	EjectCases = true,
+	ScreenFlash = 1, -- how much the camera is dazzled by a shot, 0 = off
+	EffectPictures = { -- upload the three pictures flash_front, flash_side and smoke from "textures/Effects" and paste their ids here, for example "rbxassetid://123".
+		flash_front = "", -- as long as these are empty, the simple flame and smoke that come with Roblox are used
+		flash_side = "",
+		smoke = "",
+	},
 
 	-- bodycam look: colour, dark corners and the REC text
 	Bodycam = true,

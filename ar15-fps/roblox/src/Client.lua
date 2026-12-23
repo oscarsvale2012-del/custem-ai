@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 local Debris = game:GetService("Debris")
+local ContentProvider = game:GetService("ContentProvider")
 
 local folder = script.Parent
 local Settings = require(folder:WaitForChild("Settings"))
@@ -31,6 +32,211 @@ local function setup(part, model)
 end
 
 local buildDot -- see below
+
+------------------------------------------------------------------ fire, sparks and smoke. The numbers come from the Blender scene (Rig.Effect)
+local pictures = Settings.EffectPictures
+local function vector(t)
+	return Vector3.new(t[1], t[2], t[3])
+end
+
+local function sequence(...)
+	local points, keys = { ... }, {}
+	for i = 1, #points, 2 do
+		table.insert(keys, NumberSequenceKeypoint.new(points[i], points[i + 1]))
+	end
+	return NumberSequence.new(keys)
+end
+
+-- a flat picture in the air that shows one of the 16 flames of a sheet
+local function buildCard(gun, picture)
+	local part = Instance.new("Part")
+	part.Name = "Flame"
+	part.Transparency = 1
+	setup(part, gun.model)
+	local gui = Instance.new("SurfaceGui")
+	gui.Face = Enum.NormalId.Back
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(256, 256)
+	gui.LightInfluence = 0
+	gui.ResetOnSpawn = false
+	gui.Enabled = false
+	gui.Adornee = part
+	gui.Parent = part
+	local image = Instance.new("ImageLabel")
+	image.BackgroundTransparency = 1
+	image.Size = UDim2.fromScale(1, 1)
+	image.Image = picture
+	image.ImageRectSize = Vector2.new(256, 256)
+	image.Parent = gui
+	return { part = part, gui = gui, image = image }
+end
+
+local function buildEffects(gun, muzzle)
+	local E, tip = gun.rig.Effect, vector(gun.rig.Muzzle)
+	local fx = { time = math.huge, strength = 0, cards = {}, sparks = {}, wisps = 0, wait = 0 }
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 176, 96)
+	light.Range = 10 + 3 * E.light
+	light.Brightness = 0
+	light.Parent = muzzle
+	fx.light = light
+	local function emitter(at, way, props)
+		local spot = Instance.new("Attachment")
+		spot.CFrame = CFrame.lookAt(at, at + way)
+		spot.Parent = muzzle
+		local e = Instance.new("ParticleEmitter")
+		for k, v in pairs(props) do
+			e[k] = v
+		end
+		e.Enabled = false
+		e.EmissionDirection = Enum.NormalId.Front
+		e.Parent = spot
+		return e
+	end
+	local ahead = Vector3.new(0, 0, -1)
+
+	-- fire
+	if pictures.flash_front ~= "" and pictures.flash_side ~= "" then
+		table.insert(fx.cards, buildCard(gun, pictures.flash_front))
+		for _, jet in ipairs(E.jets) do
+			local c = buildCard(gun, pictures.flash_side)
+			c.jet = { at = vector(jet.at), way = vector(jet.way), size = jet.size }
+			table.insert(fx.cards, c)
+		end
+	else
+		fx.fire = {}
+		for _, jet in ipairs(E.jets) do
+			table.insert(fx.fire, emitter(vector(jet.at), vector(jet.way), {
+				Texture = "rbxasset://textures/particles/fire_main.dds",
+				Color = ColorSequence.new(Color3.fromRGB(255, 206, 120), Color3.fromRGB(255, 120, 40)),
+				LightEmission = 1,
+				LightInfluence = 0,
+				Brightness = 4,
+				LockedToPart = true,
+				Lifetime = NumberRange.new(0.035, 0.065),
+				Speed = NumberRange.new(jet.size * 3, jet.size * 9),
+				SpreadAngle = Vector2.new(9, 9),
+				Rotation = NumberRange.new(0, 360),
+				Size = sequence(0, jet.size * 0.34, 0.4, jet.size * 0.5, 1, jet.size * 0.2),
+				Transparency = sequence(0, 0.05, 0.5, 0.35, 1, 1),
+			}))
+		end
+	end
+
+	-- glowing powder
+	for _, jet in ipairs(E.jets) do
+		table.insert(fx.sparks, emitter(vector(jet.at), vector(jet.way), {
+			Texture = "rbxasset://textures/particles/sparkles_main.dds",
+			Color = ColorSequence.new(Color3.fromRGB(255, 226, 160), Color3.fromRGB(255, 120, 40)),
+			LightEmission = 1,
+			LightInfluence = 0,
+			Brightness = 6,
+			Orientation = Enum.ParticleOrientation.VelocityParallel,
+			Squash = sequence(0, -2, 1, -1),
+			Lifetime = NumberRange.new(0.07, 0.21),
+			Speed = NumberRange.new(34, 105),
+			Drag = 6,
+			Acceleration = Vector3.new(0, -94, 0),
+			SpreadAngle = Vector2.new(17, 17),
+			Size = sequence(0, 0.09, 1, 0.03),
+			Transparency = sequence(0, 0, 0.6, 0.2, 1, 1),
+		}))
+	end
+
+	-- smoke: every puff plays the 64 pictures of the sheet once and thins out
+	local function smoke(at, way, small, big, life, speed, spread, drag, rise, cover)
+		local props = {
+			Texture = "rbxasset://textures/particles/smoke_main.dds",
+			Color = ColorSequence.new(Color3.fromRGB(205, 206, 208)),
+			LightEmission = 0,
+			LightInfluence = 1,
+			Lifetime = NumberRange.new(life[1], life[2]),
+			Speed = NumberRange.new(speed[1], speed[2]),
+			Drag = drag,
+			Acceleration = Vector3.new(0, rise, 0),
+			SpreadAngle = Vector2.new(spread, spread),
+			Rotation = NumberRange.new(0, 360),
+			RotSpeed = NumberRange.new(-16, 16),
+			Size = sequence(0, small, 0.3, small + (big - small) * 0.62, 1, big),
+			Transparency = sequence(0, 1 - 0.28 * cover, 0.15, 1 - 0.32 * cover, 1, 1),
+		}
+		if pictures.smoke ~= "" then
+			props.Texture = pictures.smoke
+			props.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid8x8
+			props.FlipbookMode = Enum.ParticleFlipbookMode.OneShot
+			props.Transparency = sequence(0, 1 - cover, 0.6, 1 - cover, 1, 1)
+		end
+		return emitter(at, way, props)
+	end
+	fx.cloud = smoke(ahead * 0.4, ahead, E.front * 0.35, E.front * 1.3, { 0.43, 0.97 }, { 5, 33 }, 24, 3.2, 1, E.cover)
+	fx.wisp = smoke(Vector3.new(0, 0, 0), Vector3.new(0, 0.8, -0.6), 0.17, 1.1, { 0.57, 1 }, { 1.2, 2.2 }, 8, 1.6, 2, E.cover * 0.75)
+	fx.port = smoke(vector(gun.rig.Port) - tip, Vector3.new(0.8, 0.55, 0.1), 0.21, 1.25, { 0.33, 0.67 }, { 6, 14 }, 18, 3.2, 1, E.cover * 0.8)
+	gun.fx = fx
+end
+
+-- called for every round
+local function fireEffects(fx, E)
+	fx.time, fx.strength = 0, 0.82 + 0.36 * math.random()
+	fx.wisps, fx.wait = math.min(E.wisps, fx.wisps + E.wisps * 0.4), 0.12
+	for _, c in ipairs(fx.cards) do
+		c.tile, c.roll = math.random(0, 15), 2 * math.pi * math.random()
+		c.size = (c.jet and c.jet.size * (0.85 + 0.3 * math.random()) or E.front) * fx.strength
+	end
+	for _, e in ipairs(fx.fire or {}) do
+		e:Emit(5)
+	end
+	for _ = 1, math.random(E.sparks[1], E.sparks[2]) do
+		fx.sparks[math.random(1, #fx.sparks)]:Emit(1)
+	end
+	fx.cloud:Emit(E.smoke)
+	fx.port:Emit(E.portSmoke)
+end
+
+-- called every frame. Returns how bright the flash is right now (0..1)
+local function updateEffects(gun, gunCFrame, eye, dt)
+	local fx, E = gun.fx, gun.rig.Effect
+	local hot = fx.time < 0.030
+	local seen = fx.time < 0.063 -- white-hot for two frames, then two frames of dying orange gas
+	for _, c in ipairs(fx.cards) do
+		c.gui.Enabled = seen
+		if seen then
+			local size = c.size * (hot and 1 or 1.1)
+			local tip = gunCFrame * vector(gun.rig.Muzzle)
+			local cf
+			if c.jet then -- lies along the jet and turns its flat side to the eye
+				local up = gunCFrame * c.jet.way - gunCFrame.Position
+				local from = tip + (gunCFrame * c.jet.at - gunCFrame.Position)
+				local back = eye - from
+				back = back - up * back:Dot(up)
+				back = back.Magnitude > 0.001 and back.Unit or gunCFrame.RightVector
+				cf = CFrame.fromMatrix(from + up * (size * 0.445), up:Cross(back), up, back)
+			else
+				local back = (eye - tip).Unit
+				local right = gunCFrame.RightVector
+				right = (right - back * right:Dot(back)).Unit
+				cf = CFrame.fromMatrix(tip + gunCFrame.LookVector * (E.front * 0.1), right, back:Cross(right), back) * CFrame.Angles(0, 0, c.roll)
+			end
+			c.part.Size = Vector3.new(size, size, 0.002)
+			c.part.CFrame = cf
+			local tile = hot and c.tile or (c.tile + 5) % 16
+			c.image.ImageRectOffset = Vector2.new(tile % 4 * 256, math.floor(tile / 4) * 256)
+			c.image.ImageColor3 = hot and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(255, 170, 110)
+			c.image.ImageTransparency = hot and 0 or 0.45
+			c.gui.Brightness = hot and 6 or 1.6
+		end
+	end
+	local level = fx.strength * math.exp(-46 * fx.time)
+	level = level > 0.01 and level or 0
+	fx.light.Brightness = level * gun.config.Flash
+	fx.time = fx.time + dt
+	-- the barrel keeps smoking for a moment when the shooting stops
+	fx.wait = fx.wait - dt
+	while fx.wisps >= 1 and fx.wait <= 0 do
+		fx.wisp:Emit(1)
+		fx.wisps, fx.wait = fx.wisps - 1, fx.wait + 0.083
+	end
+	return level
+end
 
 local function build(name, config)
 	local source = ReplicatedStorage:WaitForChild(name .. "_Viewmodel", 5)
@@ -91,48 +297,8 @@ local function build(name, config)
 	table.insert(gun.parts, muzzle)
 	table.insert(gun.offsets, CFrame.new(m[1], m[2], m[3]))
 	table.insert(gun.bones, "Gun")
-	local flash = Instance.new("PointLight")
-	flash.Color = Color3.fromRGB(255, 170, 90)
-	flash.Range = 14
-	flash.Brightness = 0
-	flash.Parent = muzzle
-	gun.flash = flash
 	if Settings.MuzzleEffects then
-		local power = config.Flash / 14
-		local function emitter(props)
-			local e = Instance.new("ParticleEmitter")
-			for k, v in pairs(props) do
-				e[k] = v
-			end
-			e.Enabled = false
-			e.EmissionDirection = Enum.NormalId.Front
-			e.Parent = muzzle
-			return e
-		end
-		gun.fire = emitter({
-			Texture = "rbxasset://textures/particles/fire_main.dds",
-			Color = ColorSequence.new(Color3.fromRGB(255, 190, 110)),
-			LightEmission = 1,
-			LockedToPart = true,
-			Lifetime = NumberRange.new(0.03, 0.05),
-			Speed = NumberRange.new(4, 10),
-			SpreadAngle = Vector2.new(14, 14),
-			Rotation = NumberRange.new(0, 360),
-			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25 + power), NumberSequenceKeypoint.new(1, 0.1) }),
-			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 1) }),
-		})
-		gun.smoke = emitter({
-			Texture = "rbxasset://textures/particles/smoke_main.dds",
-			Color = ColorSequence.new(Color3.fromRGB(190, 190, 190)),
-			LightEmission = 0.1,
-			Lifetime = NumberRange.new(0.35, 0.8),
-			Speed = NumberRange.new(2, 7),
-			Drag = 4,
-			SpreadAngle = Vector2.new(12, 12),
-			Rotation = NumberRange.new(0, 360),
-			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 0.9 + power) }),
-			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.82), NumberSequenceKeypoint.new(1, 1) }),
-		})
+		buildEffects(gun, muzzle)
 	end
 	for sound, id in pairs(config.Sounds) do
 		if id ~= "" then
@@ -239,6 +405,7 @@ local function effect(class, props)
 	return e
 end
 local depthOfField = effect("DepthOfFieldEffect", { Name = "Guns_AimBlur", FarIntensity = 0, NearIntensity = 0, FocusDistance = 60, InFocusRadius = 52 })
+local dazzle = effect("ColorCorrectionEffect", { Name = "Guns_Dazzle", Brightness = 0, TintColor = Color3.fromRGB(255, 244, 228), Enabled = false })
 local turnBlur = effect("BlurEffect", { Name = "Guns_TurnBlur", Size = 0 })
 
 local recText
@@ -295,6 +462,11 @@ local aim, aimFov, aimBlur = 0, Settings.HipFov, 0
 local lastShake = CFrame.new()
 local lastLook
 local swayX, swayY, lean = { 0, 0 }, { 0, 0 }, { 0, 0 }
+local function springs()
+	return { { 0, 0 }, { 0, 0 }, { 0, 0 } }
+end
+local follow, push, loose, elbow = springs(), springs(), springs(), springs() -- right, up, ahead: see "weight" below
+local dip, falling = { 0, 0 }, 0
 local eye, aimLine, port = Vector3.new(), Vector3.new(0, 0, -1), CFrame.new()
 
 local BLEND = { Equip = 0.01, AimIn = 0.05, AimOut = 0.05, Reload = 0.10, ReloadEmpty = 0.10 }
@@ -305,7 +477,10 @@ local function play(name)
 end
 
 local function busy()
-	return switching or action == "Reload" or action == "ReloadEmpty" or action == "Equip"
+	if action == "Equip" then -- as soon as the hands are on the gun you can shoot, the rest is settling in
+		return switching or actionTime < (gun.clips.Equip.events.shoulder or math.huge)
+	end
+	return switching or action == "Reload" or action == "ReloadEmpty"
 end
 
 local function reload()
@@ -335,7 +510,7 @@ local function eject(velocity)
 	case.Size = Vector3.new(size[2], size[1], size[1])
 	case.Color = Color3.fromRGB(196, 150, 74)
 	case.Material = Enum.Material.Metal
-	case.CanCollide = false
+	case.CanCollide = true -- bounces on the floor
 	case.CanTouch = false
 	case.CanQuery = false
 	case.CastShadow = false
@@ -343,7 +518,7 @@ local function eject(velocity)
 	case.Parent = workspace
 	case.AssemblyLinearVelocity = velocity + port * Vector3.new(16 + 5 * math.random(), 13 + 5 * math.random(), 3 * math.random()) - port.Position
 	case.AssemblyAngularVelocity = Vector3.new(30 * math.random(), 60 * math.random() - 30, 40)
-	Debris:AddItem(case, 1)
+	Debris:AddItem(case, 2.5)
 end
 
 local function shoot(cameraLook, velocity)
@@ -367,12 +542,15 @@ local function shoot(cameraLook, velocity)
 	climb[3], climb[4] = climb[3] + up * config.ViewReturn, climb[4] + across * config.ViewReturn
 	climb[5], climb[6] = climb[5] + up * (1 - config.ViewReturn), climb[6] + across * (1 - config.ViewReturn)
 	if gun.sounds.shot then
+		gun.sounds.shot.PlaybackSpeed = 0.97 + 0.06 * math.random() -- no two shots sound the same
 		gun.sounds.shot:Play()
 	end
-	gun.flash.Brightness = config.Flash
-	if gun.fire then
-		gun.fire:Emit(3)
-		gun.smoke:Emit(config.Flash > 8 and 9 or 3)
+	if gun.fx then
+		fireEffects(gun.fx, gun.rig.Effect)
+	end
+	for i = 1, 3 do -- the shot rattles through the magazine and the arms
+		loose[i][2] = loose[i][2] + (2 * math.random() - 1) * 34
+		elbow[i][2] = elbow[i][2] + (2 * math.random() - 1) * 5
 	end
 	if Settings.EjectCases then
 		eject(velocity)
@@ -440,15 +618,13 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		if gun then
 			gun.model.Parent = nil
 		end
+		dazzle.Enabled = false
 		return
 	end
 	if gun and Settings.UseMyArms and not gun.model:FindFirstChildOfClass("Humanoid") then
 		useCharacterArms(gun, character)
 	end
 	clock = clock + dt
-	if gun then
-		gun.flash.Brightness = math.max(0, gun.flash.Brightness - dt * 18 * gun.config.Flash)
-	end
 	if recText then
 		local s = math.floor(clock)
 		recText.Text = string.format("%s REC  %02d:%02d:%02d", s % 2 == 0 and "●" or " ", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60)
@@ -478,7 +654,9 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		if drop >= 1 then
 			if gun then
 				gun.model.Parent = nil
-				gun.flash.Brightness = 0
+				if gun.fx then
+					gun.fx.time, gun.fx.wisps = math.huge, 0
+				end
 			end
 			gun, nextGun, switching, drop = nextGun, nil, false, 0
 			shots, action, pose = {}, nil, nil
@@ -492,6 +670,7 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		aim = 0
 		camera.FieldOfView = Settings.HipFov
 		depthOfField.NearIntensity = 0
+		dazzle.Enabled = false
 		return
 	end
 	gun.model.Parent = camera
@@ -554,7 +733,8 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	if action then
 		local clip = clips[action]
 		local before = actionTime
-		actionTime = actionTime + dt
+		local pace = action == "Equip" and gun.config.DrawSpeed or (action == "Reload" or action == "ReloadEmpty") and gun.config.ReloadSpeed or 1
+		actionTime = actionTime + dt * pace
 		for name, t in pairs(clip.events) do
 			if t >= before and t < actionTime and gun.sounds[name] then
 				gun.sounds[name]:Play()
@@ -608,10 +788,42 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		climb[1], climb[3] = climb[1] - used, climb[3] - used
 	end
 	local s = Settings.SwayAmount * (aiming and 0.3 or 1)
-	local sx = Sampler.spring(swayX, math.max(-6, math.min(6, turnX)), 3.2, 0.55, dt) * 0.012 * s
-	local sy = Sampler.spring(swayY, math.max(-6, math.min(6, turnY)), 3.2, 0.55, dt) * 0.010 * s
+	local sx = Sampler.spring(swayX, math.max(-6, math.min(6, turnX)), 3.2, 0.42, dt) * 0.012 * s
+	local sy = Sampler.spring(swayY, math.max(-6, math.min(6, turnY)), 3.2, 0.42, dt) * 0.010 * s
 	local sl = Sampler.spring(lean, root.CFrame.RightVector:Dot(v) / 24, 2.4, 0.7, dt) * 0.05 * s
 	local sway = CFrame.new(-sx * 0.5, -sy * 0.5, 0) * CFrame.Angles(-sy, sx, sx * 1.4 - sl)
+	-- weight: arms and gun stay behind when the body starts, stops, jumps or lands, swing past and settle; what is loose keeps rattling
+	local j = Settings.JiggleAmount * (aiming and 0.35 or 1)
+	local speeds, tension = { v:Dot(look.RightVector), v.Y, v:Dot(look.LookVector) }, {}
+	for i = 1, 3 do
+		local slow = Sampler.spring(follow[i], math.max(-45, math.min(45, speeds[i])), 1.3, 0.9, dt)
+		tension[i] = math.max(-1.2, math.min(1.2, (speeds[i] - slow) / 20))
+		Sampler.spring(push[i], tension[i], 3.4, 0.40, dt)
+	end
+	if humanoid.FloorMaterial == Enum.Material.Air then
+		falling = math.max(falling, -v.Y)
+	else
+		if falling > 14 then -- the knees give way, everything sinks and bounces back
+			local hard = math.min(1, falling / 60)
+			dip[2] = dip[2] - 26 * hard
+			for i = 1, 3 do
+				loose[i][2] = loose[i][2] + 60 * hard
+				elbow[i][2] = elbow[i][2] - 14 * hard
+			end
+		end
+		falling = 0
+	end
+	local d = Sampler.spring(dip, 0, 2.6, 0.38, dt)
+	local tug = { (turnX - swayX[1]) * 0.14 + tension[1], (turnY - swayY[1]) * 0.14 + tension[2], tension[3] }
+	for i = 1, 3 do
+		local goal = -math.max(-1.2, math.min(1.2, tug[i]))
+		Sampler.spring(loose[i], goal, 8.5, 0.16, dt)
+		Sampler.spring(elbow[i], goal, 3.4, 0.32, dt)
+	end
+	local px, py, pz = push[1][1], push[2][1], push[3][1]
+	local weight = CFrame.new(-0.075 * px * j, (-0.085 * py + 0.12 * d) * j, 0.11 * pz * j)
+		* CFrame.Angles(math.rad(1.6 * pz - 1.5 * py + 2.3 * d) * j, math.rad(1.3 * px) * j, math.rad(-3 * px + 1.2 * d) * j)
+	sway = sway * weight
 	if drop > 0 then
 		sway = CFrame.new(0, -2.2 * drop * drop, 0.3 * drop) * CFrame.Angles(-0.9 * drop * drop, 0, 0.2 * drop) * sway
 	end
@@ -622,11 +834,26 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	for _, name in ipairs({ "Gun", "Left Arm", "Right Arm" }) do
 		world[name] = base * toCFrame(shown[name])
 	end
+	local swing = math.rad(2.2) * j -- the elbows swing around the hands, which hold on
+	for name, side in pairs({ ["Left Arm"] = 1, ["Right Arm"] = 0.8 }) do
+		world[name] = world[name] * CFrame.new(0, 0, -1.9) * CFrame.Angles(swing * side * (elbow[2][1] + 0.5 * elbow[3][1]), swing * side * elbow[1][1], 0) * CFrame.new(0, 0, 1.9)
+	end
+	local rattle = {}
+	for bone, l in pairs(gun.rig.Loose) do
+		local now = shown[bone]
+		if not now or math.abs(now[1]) + math.abs(now[2]) + math.abs(now[3]) < 0.02 then -- not while it is in the hand
+			local move, turn, at, way = l[1] * math.abs(loose[2][1]) * j, math.rad(l[2]) * j, vector(l[3]), vector(l[4])
+			rattle[bone] = CFrame.new(at + way * move) * CFrame.Angles(loose[2][1] * turn, 0, loose[1][1] * turn) * CFrame.new(at * -1)
+		end
+	end
 	local cframes = {}
 	for i, bone in ipairs(gun.bones) do
 		local b = world[bone]
 		if not b then
 			b = shown[bone] and world.Gun * toCFrame(shown[bone]) or world.Gun
+			if rattle[bone] then
+				b = b * rattle[bone]
+			end
 		end
 		cframes[i] = b * gun.offsets[i]
 	end
@@ -635,6 +862,8 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	-- camera shake, zoom, blur, dot
 	local shake = toCFrame(shown.CameraBone or { 0, 0, 0, 0, 0, 0, 1 })
 	shake = CFrame.new():Lerp(shake, Settings.ShakeAmount)
+	local js = j * Settings.ShakeAmount
+	shake = shake * CFrame.new(0, 0.14 * d * js, 0) * CFrame.Angles(math.rad(1.7 * d - 0.35 * pz) * js, 0, math.rad(-0.7 * px) * js)
 	camera.CFrame = look * shake
 	lastShake = shake
 	local goal = aiming and 1 or 0
@@ -649,6 +878,24 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	port = world.Gun * CFrame.new(p[1], p[2], p[3])
 	if gun.lens then
 		updateDot(gun, world.Gun, eye)
+	end
+	if gun.fx then
+		local level = updateEffects(gun, world.Gun, eye, dt) * gun.rig.Effect.light / 4.5 * Settings.ScreenFlash
+		dazzle.Enabled = level > 0
+		dazzle.Brightness = 0.07 * level
+	end
+end)
+
+-- load the pictures now, so that the first shot already shows them
+task.spawn(function()
+	local list = {}
+	for _, id in pairs(pictures) do
+		if id ~= "" then
+			table.insert(list, id)
+		end
+	end
+	if #list > 0 then
+		ContentProvider:PreloadAsync(list)
 	end
 end)
 

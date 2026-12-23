@@ -31,7 +31,7 @@ def render():
     for g in [m.node_tree for m in bpy.data.materials if m.node_tree and m.node_tree.nodes.get('Flash')]:
         g.animation_data_clear(); g.nodes['Flash'].outputs[0].default_value = 0
     seq, at, when = bpy.data.actions['Fire'].copy(), {}, []
-    seq.name = 'Shots'; rig.assign(ob, seq); base = 10
+    seq.name = 'Shots'; rig.assign(ob, seq); base = 1000      # far behind the last frame of every other clip, or their pictures would show these flashes
     for q in ('Fire', 'AimFire'):
         n = int(round(lib[q].dur * 60 / 2)) * 2; at[q] = (base, LEAD + 3 * n + TAIL); when += [base + LEAD + j * n for j in range(3)]; base += 1000
     parts = {q: {(c.data_path, c.array_index): c for c in rig_curves(bpy.data.actions[q])} for q in at}

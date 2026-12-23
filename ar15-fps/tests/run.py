@@ -20,6 +20,9 @@ for w in ('AR15', 'Deagle'):
         g.addClip(w, f[:-4], rd(f'Weapons/{w}/Clips/{f}'))
 S = g.Settings
 S.StartWith = WHICH if WHICH != 'both' else 'AR15'
+if WHICH != 'both':                                              # one run with the uploaded pictures, the other with what comes with Roblox
+    for n in ('flash_front', 'flash_side', 'smoke'):
+        S.EffectPictures[n] = 'rbxassetid://1'
 g.runClient(rd('Client.lua'))
 bad = 0
 now = [0.0]
@@ -80,7 +83,7 @@ def one_gun():
         for stop in times:
             run(stop - t); t = stop; w = max(w, diff(at(clip, t)))
         ok(f'{clip}: every part where Blender has it', w < tol, f'largest difference {w:.5f} studs at {len(times)} moments')
-    S.SwayAmount = 0
+    S.SwayAmount = S.JiggleAmount = 0
     follow('Equip', [.2, .4, .6, .8, 1.0, 1.2, 1.5, 2.0])
     run(1.0)
     cam0 = np.array([*g.cameraPose().values()]); run(8)
@@ -174,7 +177,53 @@ def one_gun():
         run(stop - t); t = stop; w = max(w, diff(at('ReloadEmpty', t)))
     ok('ReloadEmpty: every part where Blender has it', w < .02 and g.shots == n, f'largest difference {w:.5f} studs')
     run(1)
-    S.SwayAmount = 1
+    S.SwayAmount = S.JiggleAmount = 1
+    effects(); jiggle(gunpart, anim)
+
+
+def effects():
+    """two frames of fire, two of dying gas, different every time, at the muzzle, turned to the eye, then smoke from the barrel"""
+    fl = lambda: [[*q.values()] for q in g.flames().values()]
+    E = g.Rigs[WHICH].Effect; tiles = []; sizes = []; n0 = g.emitted
+    run(1.5); idle = g.emitted - n0
+    for i in range(4):
+        g.press('MouseButton1'); seen = []
+        for k in range(8):
+            run(1 / 60); f = fl(); seen.append(all(q[0] for q in f)); 
+            if k == 0:
+                g.release('MouseButton1')
+                m = np.array([*g.partPose('Muzzle').values()][:3]); eye = np.array([*g.cameraPose().values()][:3])
+                far = max(np.linalg.norm(np.array(q[1:4]) - m) / q[7] for q in f)
+                star = np.array(f[0][4:7]) @ (eye - m) / np.linalg.norm(eye - m)
+                tiles.append(f[0][8]); sizes.append(f[0][7]); lit = g.muzzleLight(); count = len(f)
+        run(.5)
+    ok('flames: four frames long, at the muzzle, facing the eye', seen == [True] * 4 + [False] * 4 and far < .6 and star > .99 and count == 1 + len(E.jets), f'{sum(seen)} frames, {count} pictures, light {lit:.1f}')
+    ok('no two flames alike', len(set(tiles)) > 1 and len({round(x, 3) for x in sizes}) == 4, f'pictures {[int(t) for t in tiles]}, sizes {[round(x, 2) for x in sizes]}')
+    ok('light is out again, nothing smokes for ever', g.muzzleLight() == 0 and idle == 0 and (run(2) is not None) and (lambda a: (run(1), g.emitted - a)[1])(g.emitted) == 0)
+    ok('pictures are loaded before the first shot', g.preloaded == 3)
+
+
+def jiggle(gunpart, anim):
+    """the live weight: start, stop, jump, land"""
+    def off():
+        b0, B = base(); p, R = pose(gunpart); return np.r_[B.T @ (p - b0), np.degrees(np.arctan2(-(B.T @ R)[1, 2], (B.T @ R)[2, 2]))]
+    # the same movements with the jiggle off, so that only the weight remains
+    def take(j, h, what):
+        S.JiggleAmount = j; run(3); run(-now[0] % 8)                 # every take starts at the same moment of the idle
+        return what(h)
+
+    def land(h):
+        g.air(True, 45); a = run(.25, h, off); g.air(True, -45); b = run(.25, h, off); g.air(False, 0); return np.concatenate([a, b, run(1.6, h, off)])
+    top = {}
+    for h in (1 / 240, 1 / 60, 1 / 30):
+        d = take(1, h, land) - take(0, h, land); top[round(1 / h)] = d[:, 1].min(); last = np.abs(d[-1, :3]).max(); st = np.abs(np.diff(d[:, 1])).max() if h < 1 / 200 else st
+    v = np.array([*top.values()]); ok('landing pushes the gun down and it swings back', -.65 < v.min() and v.max() < -.2 and last < .01 and st < .04, f'{v.min():.3f} studs, rest {last:.4f}, biggest step in 1/240 s {st:.4f}')
+    ok('  the same at 240, 60 and 30 frames per second', v.min() / v.max() < 1.25, str({k: round(float(x), 3) for k, x in top.items()}))
+    def go(h):
+        g.setSpeed(15); a = run(.6, h, off); g.setSpeed(0); return np.concatenate([a, run(2.5, h, off)])
+    d = (take(1, 1 / 240, go) - take(0, 1 / 240, go))[:, 2]; k = int(.6 * 240)
+    ok('starting to run holds the gun back, stopping throws it forward', .03 < d[:k].max() < .4 and -.4 < d[k:].min() < -.03 and abs(d[-1]) < .01 and np.abs(np.diff(d)).max() < .02, f'{d[:k].max():.3f} back, {-d[k:].min():.3f} forward, rest {d[-1]:+.4f} studs')
+    S.JiggleAmount = 1
 
 
 def both():
@@ -187,7 +236,7 @@ def both():
         ok('  and shooting while moving', g.shots > n, f'{g.shots - n} rounds')
         if key: g.release(key)
     g.setSpeed(0); g.turn(3.0); run(.4); g.turn(0); run(.5)
-    g.press('Two'); run(.10); ok('old gun is still being lowered', g.shown()); run(2.5)
+    g.press('Two'); run(.10); ok('old gun is still being lowered', g.shown()); run(2.8)
     n = g.shots; tap('MouseButton1'); ok('key 2: the Deagle is in your hands', g.shots == n + 1 and g.lastGun == 'Deagle', g.lastGun)
     run(1)
     peak = {}
@@ -198,7 +247,7 @@ def both():
     run(1.5, .25); ok('steady at 4 frames per second', np.isfinite(pose('DE_Slide')[0]).all())
     g.press('Two'); run(.5); ok('same key again: hands empty', not g.shown())
     n = g.shots; tap('MouseButton1'); ok('no gun, no shot', g.shots == n)
-    g.press('One'); run(.1); g.press('Two'); g.press('One'); run(3); ok('key 1: the rifle again, even after wild key presses', g.shown())
+    g.press('One'); run(.1); g.press('Two'); g.press('One'); run(3.3); ok('key 1: the rifle again, even after wild key presses', g.shown())
     n = g.shots; tap('MouseButton1'); ok('it fires', g.shots == n + 1 and g.lastGun == 'AR15', g.lastGun)
     g.kill(); run(.2); ok('hidden after death', not g.shown())
 

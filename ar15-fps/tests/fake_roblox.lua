@@ -4,11 +4,13 @@ local V, C, U = {}, {}, {}
 local function vec(x, y, z) return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, V) end
 V.__index = function(a, k)
 	if k == "Magnitude" then return math.sqrt(a.X ^ 2 + a.Y ^ 2 + a.Z ^ 2) end
+	if k == "Unit" then local m = math.sqrt(a.X ^ 2 + a.Y ^ 2 + a.Z ^ 2) assert(m > 1e-9, "Unit of a zero vector") return vec(a.X / m, a.Y / m, a.Z / m) end
 	return V[k]
 end
 V.__add = function(a, b) return vec(a.X + b.X, a.Y + b.Y, a.Z + b.Z) end
 V.__sub = function(a, b) return vec(a.X - b.X, a.Y - b.Y, a.Z - b.Z) end
 V.__mul = function(a, b) if type(b) == "number" then return vec(a.X * b, a.Y * b, a.Z * b) end return vec(a.X * b.X, a.Y * b.Y, a.Z * b.Z) end
+function V.Cross(a, b) return vec(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X) end
 function V.Dot(a, b) return a.X * b.X + a.Y * b.Y + a.Z * b.Z end
 Vector3 = { new = vec }
 Vector2 = { new = function(x, y) return { X = x, Y = y } end }
@@ -35,6 +37,7 @@ function C.PointToObjectSpace(a, v) return a:Inverse() * v end
 local function quat(x, y, z, w) return { 1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y) } end
 function C.Lerp(a, b, t) if t >= 1 then return b end assert(t <= 0, "Lerp between is not faked") return a end
 CFrame = { new = function(x, y, z, qx, qy, qz, qw)
+	if getmetatable(x) == V then return cf(x, I) end
 	if qx then local n = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw) return cf(vec(x, y, z), quat(qx / n, qy / n, qz / n, qw / n)) end
 	return cf(vec(x, y, z), I)
 end }
@@ -42,25 +45,37 @@ function CFrame.Angles(x, y, z)
 	local cx, sx, cy, sy, cz, sz = math.cos(x), math.sin(x), math.cos(y), math.sin(y), math.cos(z), math.sin(z)
 	return cf(vec(), mulm(mulm({ 1, 0, 0, 0, cx, -sx, 0, sx, cx }, { cy, 0, sy, 0, 1, 0, -sy, 0, cy }), { cz, -sz, 0, sz, cz, 0, 0, 0, 1 }))
 end
+function CFrame.fromMatrix(p, x, y, z)
+	for _, q in ipairs({ x, y, z }) do assert(math.abs(q.Magnitude - 1) < 1e-4, "axis is not one long") end
+	assert(math.abs(x:Dot(y)) + math.abs(y:Dot(z)) + math.abs(x:Dot(z)) < 1e-4 and x:Cross(y):Dot(z) > 0.999, "axes are not at right angles")
+	return cf(p, { x.X, y.X, z.X, x.Y, y.Y, z.Y, x.Z, y.Z, z.Z })
+end
+function CFrame.lookAt(a, b)
+	local z = (a - b).Unit
+	local x = vec(0, 1, 0):Cross(z).Unit
+	return CFrame.fromMatrix(a, x, z:Cross(x), z)
+end
+task = { spawn = function(f, ...) f(...) end }
 Color3 = { new = function(...) return { ... } end, fromRGB = function(...) return { ... } end }
 UDim = { new = function(a, b) return { a, b } end }
 UDim2 = { new = function(...) return { ... } end, fromOffset = function(a, b) return { 0, a, 0, b } end, fromScale = function(a, b) return { a, 0, b, 0 } end }
 NumberSequenceKeypoint = { new = function(t, v) return { t, v } end }
-ColorSequence = { new = function(c) return c end }
+ColorSequence = { new = function(a, b) return { a, b or a } end }
 NumberRange = { new = function(a, b) return { a, b } end }
-NumberSequence = { new = function(k) return k end }
+NumberSequence = { new = function(k) if type(k) == "table" then assert(#k >= 2 and k[1][1] == 0 and k[#k][1] == 1, "a sequence runs from 0 to 1") for i, q in ipairs(k) do assert(i == 1 or q[1] >= k[i - 1][1], "keys out of order") end end return k end }
 Enum = setmetatable({}, { __index = function(t, e) local x = setmetatable({}, { __index = function(q, k) local v = { Name = k, EnumType = e, Value = 200 } rawset(q, k, v) return v end }) rawset(t, e, x) return x end })
 -- instances; only properties that exist may be set
 local OK = {
 	Part = "Name Parent Transparency Size CFrame Color Material Reflectance Anchored CanCollide CanTouch CanQuery CastShadow Massless TopSurface BottomSurface Shape AssemblyLinearVelocity AssemblyAngularVelocity",
-	ParticleEmitter = "Name Parent Texture Color LightEmission LockedToPart Lifetime Speed SpreadAngle Rotation Size Transparency Enabled EmissionDirection Drag",
+	ParticleEmitter = "Name Parent Texture Color LightEmission LockedToPart Lifetime Speed SpreadAngle Rotation Size Transparency Enabled EmissionDirection Drag Acceleration Brightness LightInfluence Orientation Squash RotSpeed FlipbookLayout FlipbookMode",
+	Attachment = "Name Parent CFrame", ImageLabel = "Name Parent BackgroundTransparency Size Image ImageRectSize ImageRectOffset ImageColor3 ImageTransparency",
 	Model = "Name Parent", Folder = "Name Parent", ModuleScript = "Name Parent", Shirt = "Name Parent", BindableEvent = "Name Parent",
 	Humanoid = "Name Parent EvaluateStateMachine DisplayDistanceType WalkSpeed Health FloorMaterial",
-	SurfaceGui = "Name Parent Face SizingMode PixelsPerStud LightInfluence Brightness ClipsDescendants ResetOnSpawn Adornee",
+	SurfaceGui = "Name Parent Face SizingMode PixelsPerStud LightInfluence Brightness ClipsDescendants ResetOnSpawn Adornee Enabled CanvasSize",
 	Frame = "Name Parent AnchorPoint BackgroundTransparency BackgroundColor3 Size Position BorderSizePixel Visible", UICorner = "Name Parent CornerRadius",
-	DepthOfFieldEffect = "Name Parent FarIntensity NearIntensity FocusDistance InFocusRadius", BlurEffect = "Name Parent Size", ColorCorrectionEffect = "Name Parent Contrast Saturation Brightness TintColor",
+	DepthOfFieldEffect = "Name Parent FarIntensity NearIntensity FocusDistance InFocusRadius", BlurEffect = "Name Parent Size", ColorCorrectionEffect = "Name Parent Contrast Saturation Brightness TintColor Enabled",
 	ScreenGui = "Name Parent IgnoreGuiInset ResetOnSpawn", UIGradient = "Name Parent Rotation Transparency",
-	TextLabel = "Name Parent BackgroundTransparency AnchorPoint Position Size Font TextSize TextXAlignment TextColor3 TextTransparency Text", PointLight = "Name Parent Color Range Brightness", Sound = "Name Parent SoundId",
+	TextLabel = "Name Parent BackgroundTransparency AnchorPoint Position Size Font TextSize TextXAlignment TextColor3 TextTransparency Text", PointLight = "Name Parent Color Range Brightness", Sound = "Name Parent SoundId PlaybackSpeed",
 	Player = "Name Parent CameraMode Character", Camera = "Name Parent CFrame FieldOfView",
 }
 OK.MeshPart = OK.Part
@@ -145,7 +160,7 @@ local UIS = { InputBegan = signal(), InputEnded = signal() }
 local steps, lighting = {}, make("Folder")
 local RS = { BindToRenderStep = function(_, n, p, f) steps[#steps + 1] = { p, f } table.sort(steps, function(a, b) return a[1] < b[1] end) end }
 workspace = { CurrentCamera = camera, BulkMoveTo = function(_, ps, cs) assert(#ps == #cs) for i, p in ipairs(ps) do p.CFrame = cs[i] end end }
-local S = { Players = { LocalPlayer = player }, RunService = RS, UserInputService = UIS, ReplicatedStorage = storage, Lighting = lighting, Debris = { AddItem = function() cases = cases + 1 end } }
+local S = { Players = { LocalPlayer = player }, RunService = RS, UserInputService = UIS, ReplicatedStorage = storage, Lighting = lighting, Debris = { AddItem = function() cases = cases + 1 end }, ContentProvider = { PreloadAsync = function(_, l) preloaded = #l end } }
 game = { GetService = function(_, n) return assert(S[n], n) end }
 local turnRate, tiltRate, base = 0, 0, nil
 function runClient(src) script = { Parent = folder } assert(load(src, "=Client"))() end
@@ -177,3 +192,9 @@ function tilt(r) tiltRate = r end
 function pitch() return math.deg(math.asin(base.LookVector.Y)) end
 function shown() return vm() ~= nil end
 function kill() hum.Health = 0 end
+
+function air(on, vy) hum.FloorMaterial = on and Enum.Material.Air or "Grass" local v = root._x.AssemblyLinearVelocity root._x.AssemblyLinearVelocity = vec(v.X, vy or 0, v.Z) end
+-- the flames of the last shot: { seen, x, y, z of the middle, x, y, z of the flat side, size, tile } for each card
+function flames() local o = {} for _, p in ipairs(vm()._k) do if p.Name == "Flame" then local g = p:FindFirstChildOfClass("SurfaceGui") local im = g:FindFirstChildOfClass("ImageLabel") local c = p.CFrame
+	o[#o + 1] = g.Enabled and { true, c.p.X, c.p.Y, c.p.Z, c.r[3], c.r[6], c.r[9], p.Size.X, im.ImageRectOffset.X / 256 + im.ImageRectOffset.Y / 64 } or { false } end end return o end
+function muzzleLight() return vm():FindFirstChild("Muzzle"):FindFirstChildOfClass("PointLight").Brightness end

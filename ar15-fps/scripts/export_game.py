@@ -76,6 +76,16 @@ def rig_module(obs):
     co = [o for o in obs if o.name == anim.FLASH_PART][0]
     tip = max(v.co.y for v in co.data.vertices)
     t += f'\t}},\n\tMuzzle = {{ {f(C3 @ [0, tip + .004, 0] * S)} }},\n\tPort = {{ {f(C3 @ np.array(anim.PORT) * S)} }}, -- where the empty cases come out\n\tCase = {{ {.0096 * anim.CASE[0] * S:.4f}, {.0445 * anim.CASE[1] * S:.4f} }},\n\tAim = {{ {f(C3 @ np.array(anim.AIM_DIR))} }}, -- the line over the sights\n'
+    E = anim.EFFECT
+    t += f'\tEffect = {{ -- what a shot gives off, the same numbers as in Blender\n\t\tfront = {E["front"] * S:.3f}, light = {E["light"]}, smoke = {E["smoke"]}, portSmoke = {E["port_smoke"]}, sparks = {{ {E["sparks"][0]}, {E["sparks"][1]} }}, wisps = {E["wisps"]}, cover = {E["cover"]},\n\t\tjets = {{\n'
+    for at, way, size in E['jets']:
+        w = C3 @ np.array(way, float); t += f'\t\t\t{{ at = {{ {f(C3 @ np.array(at, float) * S)} }}, way = {{ {f(w / np.linalg.norm(w))} }}, size = {size * S:.3f} }},\n'
+    t += '\t\t},\n\t},\n'
+    way = dict(Mag=(0, -1, 0), Charge=(0, 0, 1), Foregrip=(0, 0, 0))                    # Roblox axes: where the play goes
+    t += '\tLoose = { -- parts with some play: studs, degrees, turning point, direction\n'
+    for b_, (m, d) in anim.LOOSE.items():
+        t += f'\t\t{b_} = {{ {m * S:.4f}, {d}, {{ {f(C3 @ np.array(anim.PIVOT[b_], float) * S)} }}, {{ {", ".join(map(str, way[b_]))} }} }},\n'
+    t += '\t},\n'
     if any(o.name == 'AR15_SightGlass' for o in obs):
         wx, wz = 37.2, 26.4                                  # the clear window of the hood
         c = C3 @ np.array([0, sight.LENS_Y - 3.2, sight.S0[2] + 38.8]) * S / 1000

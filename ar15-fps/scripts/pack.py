@@ -23,6 +23,8 @@ for i in list(bpy.data.images):
             bpy.data.images.remove(j)
     else:
         q = os.path.join(tex, n)
+        if not os.path.exists(q):                         # fire and smoke are shared by both guns
+            q = os.path.join(os.path.dirname(tex), 'Effects', n)
     if not os.path.exists(q):
         missing.append(n); continue
     i.filepath = q

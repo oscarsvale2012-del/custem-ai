@@ -23,5 +23,16 @@ return {
 	Port = { 0.17308, -0.07692, 0.50000 }, -- where the empty cases come out
 	Case = { 0.0923, 0.4279 },
 	Aim = { 0.00000, 0.00000, -1.00000 }, -- the line over the sights
+	Effect = { -- what a shot gives off, the same numbers as in Blender
+		front = 1.923, light = 2.0, smoke = 4, portSmoke = 1, sparks = { 2, 6 }, wisps = 9, cover = 0.8,
+		jets = {
+			{ at = { 0.00000, 0.00000, 0.00000 }, way = { 0.00000, 0.00000, -1.00000 }, size = 3.269 },
+		},
+	},
+	Loose = { -- parts with some play: studs, degrees, turning point, direction
+		Mag = { 0.0106, 0.55, { 0.00000, -0.76923, 0.43269 }, { 0, -1, 0 } },
+		Foregrip = { 0.0000, 1.3, { 0.00000, -0.43750, -2.05769 }, { 0, 0, 0 } },
+		Charge = { 0.0087, 0, { 0.00000, 0.18269, 1.77885 }, { 0, 0, 1 } },
+	},
 	Lens = { width = 0.35769, height = 0.25385, center = { 0.00000, 0.64712, 0.37212 } },
 }
