@@ -84,7 +84,7 @@ def film():
             else: ev += [(t0 + t, e) for e, t in lib[name].events.items() if t < len(fs) / 30]
             segs.append((name if v else 'Idle', t0, len(fs) / 30))
             seq += [(f, label) for f in fs]
-        hold = 8 if name in ('Equip', 'Reload', 'ReloadEmpty') else 0                 # a breath before the next one
+        hold = 8 if name in ('Equip', 'Reload', 'ReloadEmpty', 'SuppressorOff', 'SuppressorOn') else 0                 # a breath before the next one
         seq += [(fs[-1], label)] * hold
     dur = len(seq) / 30
     wav = out + '.wav'; sounds.save(wav, sounds.track(sorted(ev), segs, dur, sounds.PISTOL if J['gun'] == 'Deagle' else sounds.SOUNDS))
