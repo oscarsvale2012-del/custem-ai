@@ -17,7 +17,7 @@ def meshes(glb):
     return out
 
 
-def world(imported=True, turned=0, scale=.28, at=(0, 4.5, -4)):
+def world(imported=True, turned=0, scale=.28, at=(0, 4.5, -4), blood=False):
     L = LuaRuntime(unpack_returned_tuples=True); g = L.globals()
     g.apiTable = L.execute(open(H + '/roblox_api.lua').read()); L.execute(open(H + '/fake_roblox.lua').read())
     E = L.eval('function(v) return Vector3.new(v[1], v[2], v[3]) end'); C = L.eval('function(v) return rawCFrame(table.unpack(v)) end'); table = L.table_from
@@ -52,6 +52,9 @@ def world(imported=True, turned=0, scale=.28, at=(0, 4.5, -4)):
     if imported == 'cloud':                                              # uploaded with publish.py: the game loads them by itself
         settings.Models = table([101, 102, 103, 104]); g.cloud = table({101 + i: bring(g.new('Model', 'Asset', None), i, 4) for i in range(4)})
     elif imported: bring(g.new('Model', 'FPS_Models', g.workspace))
+    if blood:                                                            # the 3D file has no blood pictures; the scripts can still show them, so they are tested with made-up ones
+        for n in ('blood_splat1', 'blood_splat2', 'blood_splat3', 'blood_spray1', 'blood_spray2', 'blood_drip1', 'blood_pool1', 'blood_stain1', 'blood_mist', 'wound1', 'wound2'): g.skin(g.new('MeshPart', 'Pic_' + n, g.workspace), 'rbxassetid://' + n)
+        settings.Blood = 'Realistic'
     g.enter(*at)
     S = dict(scripts)
     g.watchShots(folder.Shot)

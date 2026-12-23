@@ -1,10 +1,10 @@
 """The range in the stand-in for Roblox: glass, doors, dummies, blood, sounds, echo, light, bodycam text.
-python play.py glass|door|dummy|look|plain|cloud        (every part runs on its own)"""
+python play.py glass|door|dummy|calm|look|plain|cloud        (every part runs on its own)"""
 import sys, os, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game as world
 PART = sys.argv[1]; bad = 0
-L, g, S, folder, client = world.world(imported={'plain': False, 'cloud': 'cloud'}.get(PART, True), turned=180 if PART == 'door' else 0)
+L, g, S, folder, client = world.world(imported={'plain': False, 'cloud': 'cloud'}.get(PART, True), turned=180 if PART == 'door' else 0, blood=PART == 'dummy')
 warned = [*g.warnings.values()]
 
 
@@ -81,6 +81,18 @@ def dummy():
     eye = V(-1, 4.5, -85); run(1); k = len(sent())
     for _ in range(40): F.FireServer(F, eye, V(1, 0, 0), 'AR15', True)
     n = sum(q[0] == 'shot' for q in sent()[k:]); ok('and more shots than the gun can fire', n < 8, f'{n} of 40')
+
+
+def calm():
+    """the game as it is delivered: no blood anywhere"""
+    names = [*world.meshes(world.GAME + '/FPS_Models.glb')]; ok('no blood pictures in the 3D file, everything else is there', not [n for n in names if 'blood' in n or 'wound' in n] and len(names) == 126, f'{len(names)} models')
+    ok('blood is off', S.Blood == 'Off')
+    red = L.eval('function() local n = 0 for _, d in ipairs(workspace.FPS_Effects:GetDescendants()) do if d.Name == "Drop" or d.ClassName == "Decal" and (d.Texture:find("blood") or d.Texture:find("wound")) then n = n + 1 end end return n end')
+    for mode in ('Off', 'Realistic'):                                    # even if somebody switches it on: without pictures there is none
+        S.Blood = mode; z, at_ = ((-41, -30) if mode == 'Off' else (-96, -85)); x = -1.6 if mode == 'Off' else -2.2; k = g.count('Mark')
+        m = shoot((x, 3.2, z), (0, 4.5, at_)); hum = [q for q in m if q[0] == 'body'][0][1].Humanoid; run(1); a = hum.Health
+        ok(f'{mode}: the dummy is hurt, no blood', 0 < a < 100 and red() == 0 and g.count('Mark') - k < 3, f'health {a:.0f}, {g.count("Mark") - k} new marks')
+        shoot((x, 3.0, z), n=3); run(3); ok(f'{mode}: it falls, no blood', hum.Health == 0 and red() == 0, f'health {hum.Health:.0f}')
 
 
 def look():

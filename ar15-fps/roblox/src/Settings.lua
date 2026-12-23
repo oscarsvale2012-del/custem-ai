@@ -147,8 +147,8 @@ return {
 	DoorStrength = 1, -- 2 = doors take twice as many hits
 	Shards = 90, -- most pieces a pane breaks into
 
-	-- blood: "Realistic", "Light" or "Off". Roblox rates a game with a lot of realistic blood 18+ only, see README
-	Blood = "Realistic",
+	-- blood: leave this "Off". Roblox warned about the blood pictures, so they are no longer in FPS_Models.glb, see README
+	Blood = "Off",
 	HurtPlayers = false, -- true = the guns also hurt other players
 	RespawnDummies = 14, -- seconds until a dead dummy stands up again, 0 = never
 	RepairAfter = 60, -- seconds until broken glass and doors are whole again, 0 = never

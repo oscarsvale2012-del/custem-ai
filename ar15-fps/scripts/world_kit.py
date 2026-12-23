@@ -297,7 +297,7 @@ def dummy(tex, arm_tex):
 
 def pictures(pic):
     """one small card per picture"""
-    for i, f in enumerate(sorted(q[:-4] for q in os.listdir(pic) if q.endswith('.png'))):
+    for i, f in enumerate(sorted(q[:-4] for q in os.listdir(pic) if q.endswith('.png') and not q.startswith(('blood', 'wound')))):       # no blood: Roblox gave a warning for it
         me = bpy.data.meshes.new('Pic_' + f); x, y = 30 + i % 10 * 1.2, i // 10 * 1.2
         me.from_pydata([(x, y, 0), (x + 1, y, 0), (x + 1, y, 1), (x, y, 1)], [], [(0, 1, 2), (0, 2, 3)]); u = me.uv_layers.new(name='UVMap'); u.data.foreach_set('uv', [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1])
         o = bpy.data.objects.new('Pic_' + f, me); bpy.context.scene.collection.objects.link(o); o['picture'] = f; OBJ[o.name] = o

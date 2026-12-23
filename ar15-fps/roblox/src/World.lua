@@ -389,8 +389,8 @@ function World.glass(pane, x, y, seed, broken, direction, power)
 end
 
 ------------------------------------------------------------------ blood
-local function level()
-	return Settings.Blood
+local function level() -- without the pictures there is no blood, whatever the settings say
+	return picture("blood_splat1") ~= "" and Settings.Blood or "Off"
 end
 local RED = Color3.fromRGB(92, 8, 8)
 local ray = RaycastParams.new()

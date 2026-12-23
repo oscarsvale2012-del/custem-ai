@@ -191,7 +191,7 @@ def effects(Effect='Effect', Muzzle='Muzzle'):
     ok('flames: four frames long, at the muzzle, facing the eye', seen == [True] * 4 + [False] * 4 and far < .6 and star > .99 and count == 1 + len(E.jets), f'{sum(seen)} frames, {count} pictures, light {lit:.1f}')
     ok('no two flames alike', len(set(tiles)) > 1 and len({round(x, 3) for x in sizes}) == 4, f'pictures {[int(t) for t in tiles]}, sizes {[round(x, 2) for x in sizes]}')
     ok('light is out again, nothing smokes for ever', g.muzzleLight() == 0 and idle == 0 and (run(2) is not None) and (lambda a: (run(1), g.emitted - a)[1])(g.emitted) == 0)
-    ok('pictures are loaded before the first shot', g.preloaded > 40, f'{g.preloaded} pictures')
+    ok('pictures are loaded before the first shot', g.preloaded == sum(n.startswith('Pic_') for n in world.meshes(world.GAME + '/FPS_Models.glb')) > 0, f'{g.preloaded} pictures')
 
 
 def suppressor(at, diff, lib):

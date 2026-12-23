@@ -1,13 +1,13 @@
 # Bodycam shooting range for Roblox R6: AR-15 and Deagle
 
 A finished Roblox place with two guns in first person, bodycam look, realistic light, glass that shatters, doors that splinter, and test
-dummies that bleed and slowly go limp. All models and textures were made in Blender.
+dummies that slowly go limp. All models and textures were made in Blender.
 
 ## Start it in Roblox Studio
 
 1. Open **`roblox/Bodycam_Range.rbxl`** (File > Open from File). You see plain blocks at first, that is normal.
 2. **File > Import 3D**, choose **`roblox/FPS_Models.glb`**, leave every option as it is and press **Import**. It takes a few minutes, because more
-   than 100 pictures are uploaded. It does not matter where the models land.
+   than 80 pictures are uploaded. It does not matter where the models land.
 3. **Allow your sounds**: they must belong to you, or be allowed for this game (Creator Dashboard > the sound > Permissions).
    Save the place to Roblox first (**File > Save to Roblox**), so that it has a game to allow them for.
 4. Press **Play**.
@@ -44,14 +44,14 @@ python scripts/publish.py roblox PLACE_ID saved            # `published` instead
 |---|---|
 | `BreakableGlass` | a pane that cracks and shatters. Any size, thin in one direction |
 | `WoodenDoor` | a wooden door with hinges that breaks into splinters. 4.2 x 7 x 0.22 studs |
-| `TestDummy` | a dummy that bleeds and falls. 2 x 5 x 1 studs |
+| `TestDummy` | a dummy that falls. 2 x 5 x 1 studs |
 
 The scripts set the light and colours of the whole game. If you want to keep your own light, set `Lighting = false` in `Settings`.
 
 ## Settings
 
 Everything you may want to change is in the module `FPS_Guns > Settings`: sounds, keys, speeds, ammo, damage, recoil, scope glass (`GlassDark`), red dot,
-bodycam text, light, echo, how many hits glass and doors take, and blood.
+bodycam text, light, echo, how many hits glass and doors take.
 
 **Your sounds** are already in there. Two things to know:
 
@@ -61,16 +61,15 @@ bodycam text, light, echo, how many hits glass and doors take, and blood.
 **More sounds**: the folder `roblox/sounds/World` has 13 files for what was still missing (glass, wood, concrete, metal, body, empty cases, turning the
 suppressor). Upload them in Studio (**Asset Manager > Import**) and write their numbers into `Settings`. Until then the game uses simple sounds that come with Roblox, where there is one that fits.
 
-**Blood**: `Blood` can be `"Realistic"`, `"Light"` or `"Off"`. Roblox rates games by what they show: a lot of realistic blood means the label
-*Restricted* (18+), light realistic blood *Moderate*. Fill in the content questionnaire honestly, or choose `"Light"` or `"Off"`.
-Roblox also checks uploaded pictures; if it refuses one of the blood pictures, the game keeps working without it.
+**Blood** is off. Roblox gave a warning for one of the blood pictures (*excessive use of blood in images*), so all of them were taken out of `FPS_Models.glb`.
+Leave `Blood` at `"Off"` and do not upload blood pictures again: Roblox checks every picture that is imported. There is still shooting in the game, so fill in the content questionnaire honestly.
 
 ## What is in it
 
 | File | What it is |
 |---|---|
 | `roblox/Bodycam_Range.rbxl` | the ready-made place (`.rbxlx` is the same as text) |
-| `roblox/FPS_Models.glb` | all 3D models and pictures in one file: both guns, arms, corridor, door, dummy, bullet holes, cracks, blood |
+| `roblox/FPS_Models.glb` | all 3D models and pictures in one file: both guns, arms, corridor, door, dummy, bullet holes, cracks |
 | `roblox/FPS_Guns.rbxmx` | all scripts and animations, for your own game |
 | `roblox/sounds/`, `roblox/textures/` | sounds and pictures as single files |
 | `renders/` | pictures of the range |
@@ -83,8 +82,8 @@ Roblox also checks uploaded pictures; if it refuses one of the blood pictures, t
 * **Bullets** go through glass and thin wood and hit what is behind. Concrete gets a crater with dust and chips, wood a small hole in front and a torn one behind, metal sparks.
 * **Glass** cracks from the point you hit. After three rifle hits (two from the Deagle) the pane comes down; a few teeth stay in the frame.
 * **Doors** are built from 40 pieces. A piece breaks out after three hits, you can shoot and look through the hole, and whatever loses its hold falls.
-* **Dummies** get wounds and stains that spread, drip and leave marks on the wall and floor. They bleed to death if you only wound them. When they die, the joints
-  go limp over about two seconds, then a pool grows. Glass, doors and dummies come back after a while.
+* **Dummies** flinch when they are hit, with a puff of dust from the cloth. When they die, the joints go limp over about two seconds.
+  Glass, doors and dummies come back after a while.
 * **Sound** depends on where you are: the script feels for walls and a roof around the camera. Inside there is echo, the bigger the room the longer. Outside shots are about twice as loud, with a long roll.
 * **Light**: low sun from the window side, real shadows, light beams in the dust, cool shadows and warm highlights. The camera adapts: outside you are blinded for a moment.
 * **Scope**: clear glass, a little dark, with a black rounded rim. The red dot is a real reflex dot: it is drawn where the aiming line crosses the glass, so it stays on the target when the gun moves and leaves the glass when your eye is off-axis.
@@ -136,7 +135,7 @@ python scripts/scene.py  work/gun.blend textures scene.blend corridor
 python scripts/gallery.py render scene.blend frames 800 5 ; python scripts/gallery.py film frames scene.blend.json all_animations_ar15.mp4
 python scripts/export_game.py work/gun.blend textures roblox
 
-python scripts/kit_textures.py sheets ; python scripts/kit_pictures.py pictures            # the range: walls, door, dummy, holes, blood
+python scripts/kit_textures.py sheets ; python scripts/kit_pictures.py pictures            # the range: walls, door, dummy, holes
 python scripts/world_kit.py sheets pictures textures kit.blend kit                         # -> kit/World_Kit.glb
 python scripts/merge_glb.py roblox/FPS_Models.glb roblox/AR15_Viewmodel.glb roblox/Deagle_Viewmodel.glb kit/World_Kit.glb
 python scripts/sounds.py roblox/sounds
@@ -144,6 +143,6 @@ python scripts/roblox_api.py node_modules/@rbxts/types api.json                 
 python scripts/place.py roblox api.json
 
 python tests/run.py AR15 ; python tests/run.py Deagle ; python tests/run.py both
-python tests/play.py glass ; python tests/play.py door ; python tests/play.py dummy ; python tests/play.py look ; python tests/play.py plain ; python tests/play.py cloud
+python tests/play.py glass ; python tests/play.py door ; python tests/play.py dummy ; python tests/play.py calm ; python tests/play.py look ; python tests/play.py plain ; python tests/play.py cloud
 python tests/publish.py
 ```
