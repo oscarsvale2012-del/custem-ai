@@ -68,11 +68,16 @@ return {
 			Damage = 34, -- against doors, and against other players if HurtPlayers is on
 			Push = 1, -- how hard a hit shoves doors
 
+			Weight = 1, -- how heavy it hangs in the hands: heavier = it lags behind more and swings longer
 			Recoil = 1, -- how hard the gun kicks in your hands. 1 = as in the preview, 0 = none, 2 = double
-			RecoilVariation = 0.14, -- 0 = every shot moves exactly the same
-			ViewKick = 0.34, -- degrees every shot pushes your aim up
-			ViewKickSide = 0.10, -- degrees to the side, left or right at random
+			BareRecoil = 1.15, -- without the suppressor it kicks this much harder
+			RecoilVariation = 0.16, -- 0 = every shot moves exactly the same
+			ViewKick = 0.36, -- degrees every shot pushes your aim up
+			ViewKickSide = 0.11, -- degrees to the side. In a long burst it drifts to one side for a while, then to the other
 			ViewReturn = 0.8, -- how much of that comes back down by itself. 1 = all of it
+			ViewRise = 28, -- how fast the aim is thrown up. Higher = snappier
+			ViewFade = 0.40, -- seconds until it is back down
+			ZoomKick = 0.5, -- the picture jumps back by so many degrees with every shot
 
 			Flash = 5, -- light at the muzzle
 			ShotVolume = 1.6, -- without the suppressor, inside. Outside it gets louder, see Loudness
@@ -91,11 +96,15 @@ return {
 			Damage = 70,
 			Push = 2.4,
 
+			Weight = 0.55,
 			Recoil = 1,
 			RecoilVariation = 0.12,
-			ViewKick = 1.25,
-			ViewKickSide = 0.28,
-			ViewReturn = 0.8,
+			ViewKick = 1.9,
+			ViewKickSide = 0.38,
+			ViewReturn = 0.85,
+			ViewRise = 17,
+			ViewFade = 0.60,
+			ZoomKick = 1.8,
 
 			Flash = 14,
 			ShotVolume = 2,
@@ -114,6 +123,7 @@ return {
 	-- feel
 	ShakeAmount = 1, -- camera shake from the animations, 0 = off
 	SwayAmount = 1, -- how much the gun lags behind when you look around
+	WallAmount = 1, -- pulls the gun in when you stand in front of a wall, 0 = off
 	JiggleAmount = 1, -- weight of the gun when you start, stop, strafe, jump and land, and how much hands and loose parts wiggle. 0 = off
 	TurnBlur = 4, -- 0 = off; motion blur when you turn quickly
 
@@ -133,6 +143,8 @@ return {
 	SunDirection = Vector3.new(-0.80, 0.50, 0.34), -- where the sun stands, seen from the ground: low, on the window side
 	Exposure = { Inside = 0.12, Outside = -0.35 }, -- the camera adapts when you walk in or out. Higher = brighter
 	SunBeams = true, -- light hanging in the dust behind the windows
+	SkyLight = 1, -- soft blue light from the sky that falls in through the windows, 0 = off
+	BounceLight = 1, -- warm light that the sunny patches on the floor throw back into the room, 0 = off
 
 	-- sound: measured all the time by feeling for walls and a roof around you
 	Echo = 1, -- echo and reverb inside, 0 = off
@@ -150,6 +162,10 @@ return {
 
 	-- true = use your own character's R6 arms (skin colour and shirt) instead of the sleeves and gloves
 	UseMyArms = false,
+
+	-- size of the gun in the world. 0.371 = its real size next to doors and walls (one stud is 28 cm). It looks just as big on the screen with any number,
+	-- but a bigger one reaches further ahead: into walls, and into light that is not where you stand
+	GunScale = 0.371,
 
 	-- only if a gun points backwards after importing: set to true
 	Flip = false,

@@ -39,23 +39,26 @@ A.PREFIX, A.FLASH_PART, A.PORT, A.CASE = 'DE_', 'DE_Barrel', (.006, .012, .014),
 # no suppressor here: a big ball of fire, and the slots on top of the barrel blow two more flames up and out
 A.EFFECT = dict(light=4.5, power=3.4, front=.32, jets=[((0, 0, 0), (0, 1, 0), .56), ((-.013, -.016, .012), (-.6, .3, 1), .23), ((.013, -.016, .012), (.6, .3, 1), .23)],
                 smoke=8, port_smoke=2, sparks=(9, 18), spark_power=60, wisps=9, cover=.85, smoke_colour=(.74, .75, .76))
-A.FIRE = .84
+del A.BARE_PART, A.BARE_EFFECT                                           # that is the rifle's
+A.FIRE = .92
 A.WEAPON, A.AIM_DIR = 'Deagle', (0, math.cos(TH), math.sin(TH))
 A.FOCUS = (14.0, .62)                                                   # iron sights: the eye is on the front blade
-A.CLIMB = (1.25, .28)
+A.CLIMB, A.CLIMB_TIME = (1.9, .38), (17.0, .60)
 A.PLAN = [('Equip', None), ('Idle', .9), ('Walk', 1.6), ('Run', 1.8), ('Sprint', 2.6), ('Idle', .5), ('Burst', 1.15), ('AimIn', None), ('AimIdle', 1.0), ('AimBurst', 2.75), ('AimOut', None), ('ReloadEmpty', None), ('Idle', .8)]
 A.GUNS = dict(Burst=[0, .42], AimBurst=[0, .72, 1.34, 1.62, 1.90])
 gam, hit, mj, keys, spring, human, Clip = A.gam, A.hit, A.mj, A.keys, A.spring, A.human, A.Clip
 
 
 def shot_delta(t, aim):
-    """a magnum: hard push into the palms, then the muzzle flips up, hangs for a moment, and the arms bring it back down through a small dip"""
-    s, h = (.72, .85) if aim else (1.0, 1.0)
-    g = gam(t, .022) * v(.0010, -.026, .0020, 2.2, -1.2, .3) * s + gam(t, .078) * v(.0030, -.020, .0230, 12.5, -3.6, 2.2) * s
-    g += hit(t, 0, v(.0008, 0, -.0022, .55, 3.4, .8) * s, 9.5, 10) + hit(t, .23, v(-.0010, .0050, -.0075, -3.4, 1.6, -.9) * s, 2.0, 6.2, .05)
-    c = gam(t, .060) * v(0, -.0060, .0014, 1.9, .55, -.35) * h + hit(t, 0, v(.0005, 0, .0010, .50, 1.35, .5) * h, 11.5, 11) + hit(t, .20, v(0, 0, -.0012, -.7, -.35, .2) * h, 2.2, 6, .05)
-    w = (1 - mj((t - A.FIRE * .60) / (A.FIRE * .40)))[:, None] * (t >= 0)[:, None]
-    return g * w, c * w
+    """a magnum: a slap into the palms, then the whole gun flips up around the wrists and rises, hangs there for a moment, and the arms haul it back down,
+    a little too far. On top of that the slide: it bangs against its stop, and slams shut while the gun is still up"""
+    s, h = (.74, .85) if aim else (1.0, 1.0)
+    g = gam(t, .018) * v(.0008, -.0200, .0010, 1.2, -.6, .2) + gam(t, .092) * v(.0040, -.0300, .0330, 20.0, -4.2, 2.6)
+    g += hit(t, .036, v(0, -.0045, .0016, 1.7, .6, .3), 8.5, 12, .006) + hit(t, .112, v(0, .0065, -.0022, -1.9, -.5, -.2), 7.5, 11, .006)
+    g += hit(t, 0, v(.0008, 0, -.0022, .55, 3.4, .8), 9.5, 10) + hit(t, .36, v(-.0010, .0050, -.0085, -5.2, 1.8, -1.0), 1.9, 5.6, .06)
+    c = gam(t, .055) * v(0, -.0080, .0018, 2.3, .60, -.40) + hit(t, 0, v(.0006, 0, .0012, .70, 1.70, .60), 11.5, 11) + hit(t, .24, v(0, 0, -.0014, -.85, -.40, .25), 2.2, 6, .05)
+    w = (1 - mj((t - A.FIRE * .58) / (A.FIRE * .42)))[:, None] * (t >= 0)[:, None]
+    return g * s * w, c * h * w
 
 
 def cycle(t):

@@ -33,6 +33,13 @@ local function toCFrame(v)
 	return CFrame.new(v[1], v[2], v[3], v[4], v[5], v[6], v[7])
 end
 
+-- Rig and animations are made in big numbers (one stud = 104 mm). On its way into the world everything is shrunk towards the eye:
+-- the picture stays exactly the same, but the gun is as long as a real one, so it stands in the right light and does not reach into walls
+local SCALE = Settings.GunScale
+local function shrink(cf)
+	return cf.Rotation + cf.Position * SCALE
+end
+
 local function setup(part, model)
 	part.Anchored = true
 	part.CanCollide = false
@@ -83,13 +90,23 @@ local function buildCard(gun, picture)
 	return { part = part, gui = gui, image = image }
 end
 
-local function buildEffects(gun, muzzle, E, at)
-	local tip = vector(at)
+local function buildEffects(gun, muzzle, numbers, at)
+	local tip = vector(at) * SCALE
+	local E = { jets = {} } -- the same numbers in world size
+	for k, v in pairs(numbers) do
+		if k ~= "jets" then
+			E[k] = k == "front" and v * SCALE or v
+		end
+	end
+	for i, jet in ipairs(numbers.jets) do
+		E.jets[i] = { at = vector(jet.at) * SCALE, way = vector(jet.way), size = jet.size * SCALE }
+	end
 	local fx = { E = E, tip = tip, time = math.huge, strength = 0, cards = {}, sparks = {}, wisps = 0, wait = 0 }
 	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(255, 176, 96)
-	light.Range = 10 + 3 * E.light
+	light.Color = Color3.fromRGB(255, 182, 108)
+	light.Range = 14 + 4 * E.light
 	light.Brightness = 0
+	light.Shadows = true -- it lights up the room you are in, not the one behind the wall
 	light.Parent = muzzle
 	fx.light = light
 	local function emitter(at, way, props)
@@ -112,13 +129,13 @@ local function buildEffects(gun, muzzle, E, at)
 		table.insert(fx.cards, buildCard(gun, pictures.flash_front))
 		for _, jet in ipairs(E.jets) do
 			local c = buildCard(gun, pictures.flash_side)
-			c.jet = { at = vector(jet.at), way = vector(jet.way), size = jet.size }
+			c.jet = jet
 			table.insert(fx.cards, c)
 		end
 	else
 		fx.fire = {}
 		for _, jet in ipairs(E.jets) do
-			table.insert(fx.fire, emitter(vector(jet.at), vector(jet.way), {
+			table.insert(fx.fire, emitter(jet.at, jet.way, {
 				Texture = "rbxasset://textures/particles/fire_main.dds",
 				Color = ColorSequence.new(Color3.fromRGB(255, 206, 120), Color3.fromRGB(255, 120, 40)),
 				LightEmission = 1,
@@ -137,7 +154,7 @@ local function buildEffects(gun, muzzle, E, at)
 
 	-- glowing powder
 	for _, jet in ipairs(E.jets) do
-		table.insert(fx.sparks, emitter(vector(jet.at), vector(jet.way), {
+		table.insert(fx.sparks, emitter(jet.at, jet.way, {
 			Texture = "rbxasset://textures/particles/sparkles_main.dds",
 			Color = ColorSequence.new(Color3.fromRGB(255, 226, 160), Color3.fromRGB(255, 120, 40)),
 			LightEmission = 1,
@@ -146,11 +163,11 @@ local function buildEffects(gun, muzzle, E, at)
 			Orientation = Enum.ParticleOrientation.VelocityParallel,
 			Squash = sequence(0, -2, 1, -1),
 			Lifetime = NumberRange.new(0.07, 0.21),
-			Speed = NumberRange.new(34, 105),
+			Speed = NumberRange.new(34 * SCALE, 105 * SCALE),
 			Drag = 6,
-			Acceleration = Vector3.new(0, -94, 0),
+			Acceleration = Vector3.new(0, -94 * SCALE, 0),
 			SpreadAngle = Vector2.new(17, 17),
-			Size = sequence(0, 0.09, 1, 0.03),
+			Size = sequence(0, 0.09 * SCALE, 1, 0.03 * SCALE),
 			Transparency = sequence(0, 0, 0.6, 0.2, 1, 1),
 		}))
 	end
@@ -163,9 +180,9 @@ local function buildEffects(gun, muzzle, E, at)
 			LightEmission = 0,
 			LightInfluence = 1,
 			Lifetime = NumberRange.new(life[1], life[2]),
-			Speed = NumberRange.new(speed[1], speed[2]),
+			Speed = NumberRange.new(speed[1] * SCALE, speed[2] * SCALE),
 			Drag = drag,
-			Acceleration = Vector3.new(0, rise, 0),
+			Acceleration = Vector3.new(0, rise * SCALE, 0),
 			SpreadAngle = Vector2.new(spread, spread),
 			Rotation = NumberRange.new(0, 360),
 			RotSpeed = NumberRange.new(-16, 16),
@@ -180,9 +197,9 @@ local function buildEffects(gun, muzzle, E, at)
 		end
 		return emitter(at, way, props)
 	end
-	fx.cloud = smoke(ahead * 0.4, ahead, E.front * 0.35, E.front * 1.3, { 0.43, 0.97 }, { 5, 33 }, 24, 3.2, 1, E.cover)
-	fx.wisp = smoke(Vector3.new(0, 0, 0), Vector3.new(0, 0.8, -0.6), 0.17, 1.1, { 0.57, 1 }, { 1.2, 2.2 }, 8, 1.6, 2, E.cover * 0.75)
-	fx.port = smoke(vector(gun.rig.Port) - tip, Vector3.new(0.8, 0.55, 0.1), 0.21, 1.25, { 0.33, 0.67 }, { 6, 14 }, 18, 3.2, 1, E.cover * 0.8)
+	fx.cloud = smoke(ahead * 0.4 * SCALE, ahead, E.front * 0.35, E.front * 1.3, { 0.43, 0.97 }, { 5, 33 }, 24, 3.2, 1, E.cover)
+	fx.wisp = smoke(Vector3.new(0, 0, 0), Vector3.new(0, 0.8, -0.6), 0.17 * SCALE, 1.1 * SCALE, { 0.57, 1 }, { 1.2, 2.2 }, 8, 1.6, 2, E.cover * 0.75)
+	fx.port = smoke(vector(gun.rig.Port) * SCALE - tip, Vector3.new(0.8, 0.55, 0.1), 0.21 * SCALE, 1.25 * SCALE, { 0.33, 0.67 }, { 6, 14 }, 18, 3.2, 1, E.cover * 0.8)
 	return fx
 end
 
@@ -268,6 +285,7 @@ local function build(name, config)
 	end
 	gun.recoil = Sampler.recoil(gun.clips.Fire)
 	gun.aimRecoil = Sampler.recoil(gun.clips.AimFire)
+	gun.grip = vector(gun.rig.Grip) -- the right hand: everything turns around it
 	gun.open = Sampler.sample(gun.clips.ReloadEmpty, 0) -- where the slide or bolt stays after the last round
 
 	local model = Instance.new("Model")
@@ -286,6 +304,7 @@ local function build(name, config)
 		if part then
 			setup(part, model)
 			part.Name = partName
+			part.Size = part.Size * SCALE
 			table.insert(gun.parts, part)
 			table.insert(gun.offsets, offset)
 			table.insert(gun.bones, info.bone)
@@ -381,7 +400,7 @@ local function useCharacterArms(gun, character)
 		local theirs = character:FindFirstChild(name)
 		local part = Instance.new("Part")
 		part.Name = name
-		part.Size = Vector3.new(1, 2, 1)
+		part.Size = Vector3.new(1, 2, 1) * SCALE
 		part.Color = theirs and theirs.Color or Color3.fromRGB(234, 184, 146)
 		part.TopSurface = Enum.SurfaceType.Smooth
 		part.BottomSurface = Enum.SurfaceType.Smooth
@@ -399,11 +418,13 @@ function buildDot(gun)
 	lens.Name = "Dot"
 	lens.Transparency = 1
 	setup(lens, gun.model)
-	lens.Size = Vector3.new(size.width, size.height, 0.002)
+	local wide, high = size.width * SCALE, size.height * SCALE
+	gun.window = { wide, high }
+	lens.Size = Vector3.new(wide, high, 0.002)
 	local gui = Instance.new("SurfaceGui")
 	gui.Face = Enum.NormalId.Back
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 1500
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+	gui.CanvasSize = Vector2.new(size.width * 1500, size.height * 1500)
 	gui.LightInfluence = 0
 	gui.Brightness = 4
 	gui.ClipsDescendants = true
@@ -417,8 +438,8 @@ function buildDot(gun)
 		local coat = Instance.new("SurfaceGui")
 		coat.Name = "Coat"
 		coat.Face = Enum.NormalId.Back
-		coat.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-		coat.PixelsPerStud = 1500
+		coat.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+		coat.CanvasSize = gui.CanvasSize
 		coat.LightInfluence = 0.75
 		coat.Brightness = 1
 		coat.ResetOnSpawn = false
@@ -463,11 +484,11 @@ function buildDot(gun)
 		f.Parent = dot
 	end
 	gun.lens, gun.dot = lens, dot
-	gun.lensOffset = CFrame.new(size.center[1], size.center[2], size.center[3])
+	gun.lensOffset = CFrame.new(vector(size.center) * SCALE)
 end
 
 local function updateDot(gun, gunCFrame, eye)
-	local cf, dot, size = gunCFrame * gun.lensOffset, gun.dot, gun.rig.Lens
+	local cf, dot, wide, high = gunCFrame * gun.lensOffset, gun.dot, gun.window[1], gun.window[2]
 	gun.lens.CFrame = cf
 	local look = gunCFrame.LookVector
 	local depth = (cf.Position - eye):Dot(look)
@@ -476,10 +497,10 @@ local function updateDot(gun, gunCFrame, eye)
 		return
 	end
 	local p = cf:PointToObjectSpace(eye + look * depth)
-	local x, y = p.X / size.width, p.Y / size.height
+	local x, y = p.X / wide, p.Y / high
 	-- the window has round corners; the dot disappears behind them
-	local cx, cy = math.max(0, math.abs(p.X) - size.width / 2 + size.height * 0.16), math.max(0, math.abs(p.Y) - size.height / 2 + size.height * 0.16)
-	dot.Visible = cx * cx + cy * cy < (size.height * 0.16) ^ 2
+	local cx, cy = math.max(0, math.abs(p.X) - wide / 2 + high * 0.16), math.max(0, math.abs(p.Y) - high / 2 + high * 0.16)
+	dot.Visible = cx * cx + cy * cy < (high * 0.16) ^ 2
 	dot.Position = UDim2.fromScale(0.5 + x, 0.5 - y)
 end
 
@@ -492,7 +513,7 @@ local function effect(class, props)
 	e.Parent = Lighting
 	return e
 end
-local depthOfField = effect("DepthOfFieldEffect", { Name = "Guns_AimBlur", FarIntensity = 0, NearIntensity = 0, FocusDistance = 60, InFocusRadius = 52 })
+local depthOfField = effect("DepthOfFieldEffect", { Name = "Guns_AimBlur", FarIntensity = 0, NearIntensity = 0, FocusDistance = 40, InFocusRadius = 40 - 8 * SCALE })
 local dazzle = effect("ColorCorrectionEffect", { Name = "Guns_Dazzle", Brightness = 0, TintColor = Color3.fromRGB(255, 244, 228), Enabled = false })
 local turnBlur = effect("BlurEffect", { Name = "Guns_TurnBlur", Size = 0 })
 
@@ -507,14 +528,20 @@ local nextGun, switching, drop = nil, false, 0
 local sprintHeld, walkHeld, aimHeld, fireHeld = false, false, false, false
 local aiming = false
 local action, actionTime, pose = nil, 0, nil
-local fade, fadeFrom = 1, nil
+local poseBefore, poseGap -- the pose one frame earlier, and how long ago that was
+local carried, calm, fresh = nil, 24, false -- what is left of the last movement, how fast it dies away, and: a new one begins in this frame
 local shots = {} -- rounds whose recoil is still running
 local climb = { 0, 0, 0, 0, 0, 0 }
+local burst, drift, lastShot = 0, 0, -10 -- rounds in this burst, and to which side it wanders
+local zoom, jolt = 0, { 0, 0 } -- the picture jumps back and tips a little with every shot
 local afterKick -- where the camera pointed before the mouse moved it
 local clock, loopTime, readyAt = 0, 0, 0
 local running, listen = 0, 1
 local weights = { Idle = 1, Walk = 0, Run = 0, Sprint = 0 }
-local aim, aimFov, aimBlur = 0, Settings.HipFov, 0
+local aim, aimSpring = 0, { 0, 0 }
+local stride, bobbing, tired = 0, 0, 0 -- where we are between two steps (1 = left and right), how much the steps shake busy hands, out of breath
+local wall = { 0, 0 } -- how far the gun is pulled in because of a wall
+local STEPS = { Walk = 0.92, Run = 1.36, Sprint = 1.62 } -- strides per second in the animations; every one of them holds four strides
 local lastShake = CFrame.new()
 local lastLook
 local swayX, swayY, lean = { 0, 0 }, { 0, 0 }, { 0, 0 }
@@ -525,13 +552,16 @@ local follow, push, loose, elbow = springs(), springs(), springs(), springs() --
 local dip, falling = { 0, 0 }, 0
 local eye, aimLine, port = Vector3.new(), Vector3.new(0, 0, -1), CFrame.new()
 
-local BLEND = { Equip = 0.01, AimIn = 0.05, AimOut = 0.05, Reload = 0.10, ReloadEmpty = 0.10, SuppressorOff = 0.10, SuppressorOn = 0.10 }
+local CALM = { Equip = 40, AimIn = 17, AimOut = 15, Reload = 24, ReloadEmpty = 24, SuppressorOff = 24, SuppressorOn = 24 } -- see `carried`
 local HANDS_FULL = { Reload = true, ReloadEmpty = true, SuppressorOff = true, SuppressorOn = true }
 local START_SOUND = { Equip = "PullOut", Reload = "Reload", ReloadEmpty = "Reload", AimIn = "AimIn", AimOut = "AimOut" }
 
 local function play(name)
 	action, actionTime = name, 0
-	fade, fadeFrom = 0, pose
+	fresh, calm = true, CALM[name]
+	if pose and (name == "AimIn" or name == "AimOut") then -- the hands are already on their way: go on from where they are
+		actionTime = Sampler.nearest(gun.clips[name], pose, 0.32)
+	end
 	local sound = gun.sounds[START_SOUND[name]]
 	if sound then
 		sound:Play()
@@ -592,7 +622,7 @@ local function eject(velocity)
 	local case = Instance.new("Part")
 	case.Name = "Case"
 	case.Shape = Enum.PartType.Cylinder
-	case.Size = Vector3.new(size[2], size[1], size[1])
+	case.Size = Vector3.new(size[2], size[1], size[1]) * SCALE
 	case.Color = Color3.fromRGB(196, 150, 74)
 	case.Material = Enum.Material.Metal
 	case.CanCollide = true -- bounces on the floor
@@ -615,17 +645,25 @@ local function shoot(cameraLook, velocity)
 	gun.ammo = gun.ammo - 1
 	readyAt = math.max(readyAt, clock - 0.05) + 60 / config.RoundsPerMinute
 	local v = config.RecoilVariation
-	local side = math.random() < 0.5 and -1 or 1
+	burst = clock - lastShot < 0.3 and burst + 1 or 0
+	lastShot = clock
+	local loud = not gun.covered and config.BareRecoil or 1
 	table.insert(shots, {
 		time = 0,
 		recoil = aiming and gun.aimRecoil or gun.recoil,
-		strength = config.Recoil * (1 + v * (2 * math.random() - 1)),
+		strength = config.Recoil * loud * (1 + v * (2 * math.random() - 1)),
 		twist = config.Recoil * v * (2 * math.random() - 1) * 0.12,
 		tilt = config.Recoil * v * (2 * math.random() - 1) * 0.25,
 	})
-	local up, across = config.ViewKick * (1 + v * (2 * math.random() - 1)), config.ViewKickSide * side * (0.4 + 0.6 * math.random())
+	-- the aim: the second to fifth round of a burst climb the most, then the shoulder has got hold of it. Sideways it wanders, it does not flutter
+	local hold = burst == 0 and 1 or burst < 5 and 1.15 or 0.85
+	drift = math.max(-1, math.min(1, (burst == 0 and 0 or drift) + (2 * math.random() - 1) * 0.75))
+	local up = config.ViewKick * loud * hold * (1 + v * (2 * math.random() - 1))
+	local across = config.ViewKickSide * loud * math.min(1, 6 * v) * drift
 	climb[3], climb[4] = climb[3] + up * config.ViewReturn, climb[4] + across * config.ViewReturn
 	climb[5], climb[6] = climb[5] + up * (1 - config.ViewReturn), climb[6] + across * (1 - config.ViewReturn)
+	zoom = math.min(2 * config.ZoomKick, zoom + config.ZoomKick * config.Recoil)
+	jolt[2] = jolt[2] + (2 * math.random() - 1) * v * 260 * config.ViewKick ^ 0.5
 	local voices = gun.sounds[gun.covered and "ShotSuppressed" or "Shot"]
 	if voices then
 		gun.voice = (gun.voice or 0) % #voices + 1
@@ -643,11 +681,11 @@ local function shoot(cameraLook, velocity)
 	if Settings.EjectCases then
 		eject(velocity)
 	end
-	local way = aiming and aimLine or cameraLook -- while aiming, the round goes where the sights point
+	local way = aiming and wall[1] < 0.03 and aimLine or cameraLook -- while aiming, the round goes where the sights point
 	Shot:Fire(eye, way, gun.name)
 	Fire:FireServer(eye, way, gun.name, gun.covered)
 	for _, hit in ipairs(Ballistics.trace(eye, way, Settings.Range, { player.Character, workspace.CurrentCamera })) do
-		if Ballistics.STATIC[hit.kind] then -- your own holes appear at once; glass, doors and bodies are up to the server
+		if Ballistics.STATIC[hit.kind] then -- your own holes appear at once; glass and doors are up to the server
 			World.static(hit, way)
 		end
 	end
@@ -699,7 +737,8 @@ end
 -- take our shake off again before Roblox moves the camera, otherwise it would add up; then let the recoil push the aim
 RunService:BindToRenderStep("Guns_Undo", Enum.RenderPriority.Camera.Value - 1, function(dt)
 	local camera = workspace.CurrentCamera
-	local up, side = Sampler.climb(climb, dt)
+	local config = gun and gun.config
+	local up, side = Sampler.climb(climb, dt, config and config.ViewRise or 20, config and config.ViewFade or 0.5)
 	local cf = camera.CFrame * lastShake:Inverse()
 	camera.CFrame = cf * CFrame.Angles(math.rad(up), math.rad(side), 0)
 	lastShake = CFrame.new()
@@ -760,7 +799,7 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 				end
 			end
 			gun, nextGun, switching, drop = nextGun, nil, false, 0
-			shots, action, pose = {}, nil, nil
+			shots, action, pose, poseBefore, carried = {}, nil, nil, nil, nil
 			readyAt = clock
 			if gun then
 				play("Equip")
@@ -768,7 +807,7 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		end
 	end
 	if not gun then
-		aim = 0
+		aim, aimSpring = 0, { 0, 0 }
 		camera.FieldOfView = Settings.HipFov
 		depthOfField.NearIntensity = 0
 		dazzle.Enabled = false
@@ -806,36 +845,35 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		end
 	end
 	loopTime = loopTime + dt
+	-- all steps are taken with the same feet: walking, running and sprinting share one stride, and it follows the real speed
+	local pace, share = 0, 0
+	for name, rate in pairs(STEPS) do
+		local w, normal = weights[name], name == "Walk" and Settings.WalkSpeed or name == "Run" and Settings.RunSpeed or Settings.SprintSpeed
+		pace, share = pace + w * rate * math.max(0.7, math.min(1.25, speed / normal)), share + w
+	end
+	stride = (stride + dt * (share > 0 and pace / share or 0)) % 4
 	local body, total = nil, 0
 	for _, name in ipairs({ "Idle", "Walk", "Run", "Sprint" }) do
-		weights[name] = approach(weights[name], name == target and 1 or 0, dt / 0.32)
+		weights[name] = approach(weights[name], name == target and 1 or 0, dt / 0.34)
 		local w = weights[name]
 		if w > 0 then
 			w = w * w * (3 - 2 * w)
 			total = total + w
-			local p = Sampler.sample(clips[name], loopTime)
+			local p = Sampler.sample(clips[name], name == "Idle" and loopTime or stride / 4 * clips[name].duration)
 			body = body and Sampler.mix(body, p, w / total) or p
 		end
 	end
-	if aiming then
-		-- keep the sight on the eye while moving; only a small part of the steps comes through
-		local still = Sampler.sample(clips.AimIdle, loopTime)
-		if moving then
-			local a, b = 0.012 * math.sin(loopTime * 8.5), 0.008 * math.cos(loopTime * 17)
-			for _, name in ipairs({ "Gun", "Left Arm", "Right Arm" }) do
-				local c = still[name]
-				c[1], c[2] = c[1] + a, c[2] + b
-			end
-		end
-		body = still
+	if aiming then -- keep the sight on the eye; what is left of the steps comes further down
+		body = Sampler.sample(clips.AimIdle, loopTime)
 	end
 
-	-- one-shot action on top
+	-- one-shot action instead of it
+	local soon -- the same movement a moment later: tells how fast it goes
 	if action then
 		local clip = clips[action]
 		local before = actionTime
-		local pace = action == "Equip" and gun.config.DrawSpeed or (action == "Reload" or action == "ReloadEmpty") and gun.config.ReloadSpeed or 1
-		actionTime = actionTime + dt * pace
+		local tempo = action == "Equip" and gun.config.DrawSpeed or (action == "Reload" or action == "ReloadEmpty") and gun.config.ReloadSpeed or 1
+		actionTime = actionTime + dt * tempo
 		for name, t in pairs(clip.events) do
 			if t >= before and t < actionTime then
 				if gun.sounds[name] then
@@ -853,15 +891,24 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 				gun.ammo = gun.config.MagazineSize
 			end
 			action = nil
+			fresh, calm = true, 9 -- back to standing or running, without hurry
 		else
-			body = Sampler.mix(body, Sampler.sample(clip, actionTime), 1 - math.max(0, (actionTime - clip.duration + 0.1) / 0.1))
-			if fade < 1 and fadeFrom then
-				fade = math.min(1, fade + dt / BLEND[action])
-				body = Sampler.mix(fadeFrom, body, fade)
-			end
+			body = Sampler.sample(clip, actionTime)
+			soon = Sampler.sample(clip, actionTime + 0.01 * tempo)
 		end
 	end
-	pose = body
+	if fresh and pose then
+		carried = Sampler.carry(pose, poseBefore, poseGap or dt, body, soon or body, 0.01)
+	end
+	fresh = false
+	if carried then
+		local left
+		body, left = Sampler.settle(body, carried, calm, dt)
+		if not left then
+			carried = nil
+		end
+	end
+	poseBefore, poseGap, pose = pose, dt, body
 
 	-- recoil: every round adds its own kick to whatever the hands are doing, so rapid fire builds up and settles smoothly
 	local shown = pose
@@ -895,18 +942,28 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		local used = math.max(0, math.min(climb[3], down))
 		climb[1], climb[3] = climb[1] - used, climb[3] - used
 	end
+	-- a heavy gun answers later, swings further and takes longer to come to rest
+	local heavy = gun.config.Weight * (gun.covered and 1.15 or 1)
+	local quick = heavy ^ -0.4
 	local s = Settings.SwayAmount * (1 - 0.7 * aim)
-	local sx = Sampler.spring(swayX, math.max(-6, math.min(6, turnX)), 3.2, 0.42, dt) * 0.012 * s
-	local sy = Sampler.spring(swayY, math.max(-6, math.min(6, turnY)), 3.2, 0.42, dt) * 0.010 * s
+	local sx = Sampler.spring(swayX, math.max(-6, math.min(6, turnX)), 2.7 * quick, 0.42, dt) * s
+	local sy = Sampler.spring(swayY, math.max(-6, math.min(6, turnY)), 2.7 * quick, 0.42, dt) * s
 	local sl = Sampler.spring(lean, root.CFrame.RightVector:Dot(v) / 24, 2.4, 0.7, dt) * 0.05 * s
-	local sway = CFrame.new(-sx * 0.5, -sy * 0.5, 0) * CFrame.Angles(-sy, sx, sx * 1.4 - sl)
+	local lag = 0.012 + 0.010 * heavy
+	local shift = Vector3.new(-sx * 0.022, -sy * 0.020, 0)
+	local turned = CFrame.Angles(-sy * lag * 0.8, sx * lag, sx * 0.015 - sl)
+	-- out of breath after a sprint: the gun goes up and down with the chest
+	tired = math.max(0, math.min(1, tired + dt * (target == "Sprint" and 1 / 5 or -1 / 7)))
+	local breath = math.sin(running * 2 * math.pi * 0.62) * tired * tired * s
+	shift = shift + Vector3.new(0, 0.030 * breath, 0)
+	turned = turned * CFrame.Angles(math.rad(0.55) * breath, 0, 0)
 	-- weight: arms and gun stay behind when the body starts, stops, jumps or lands, swing past and settle; what is loose keeps rattling
 	local j = Settings.JiggleAmount * (1 - 0.65 * aim)
 	local speeds, tension = { v:Dot(look.RightVector), v.Y, v:Dot(look.LookVector) }, {}
 	for i = 1, 3 do
 		local now = math.max(-45, math.min(45, speeds[i]))
 		tension[i] = math.max(-1.2, math.min(1.2, (now - Sampler.spring(follow[i], now, 1.3, 0.9, dt)) / 20))
-		Sampler.spring(push[i], tension[i], 3.4, 0.40, dt)
+		Sampler.spring(push[i], tension[i], 3.0 * quick, 0.40, dt)
 	end
 	if humanoid.FloorMaterial == Enum.Material.Air then
 		falling = math.max(falling, -v.Y)
@@ -929,18 +986,40 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		Sampler.spring(elbow[i], goal, 3.4, 0.32, dt)
 	end
 	local px, py, pz = push[1][1], push[2][1], push[3][1]
-	local weight = CFrame.new(-0.075 * px * j, (-0.085 * py + 0.12 * d) * j, 0.11 * pz * j)
-		* CFrame.Angles(math.rad(1.6 * pz - 1.5 * py + 2.3 * d) * j, math.rad(1.3 * px) * j, math.rad(-3 * px + 1.2 * d) * j)
-	sway = sway * weight
+	shift = shift + Vector3.new(-0.075 * px * j, (-0.10 * py + 0.23 * d) * j, 0.13 * pz * j)
+	turned = turned * CFrame.Angles(math.rad(2.0 * pz - 1.8 * py + 3.4 * d) * j, math.rad(1.6 * px) * j, math.rad(-3 * px + 1.2 * d) * j)
+	-- the steps go on while the hands are busy or hold the sights in front of the eye
+	bobbing = bobbing + ((((action or aiming) and moving) and 1 or 0) - bobbing) * (1 - math.exp(-7 * dt))
+	if bobbing > 0.001 then
+		local b = bobbing * (0.35 * weights.Walk + 0.9 * weights.Run + 1.5 * weights.Sprint) * (1 - 0.72 * aim) * Settings.JiggleAmount
+		local p = 2 * math.pi * stride
+		local across, down = math.sin(p) * b, math.cos(2 * p + 0.55 * math.sin(2 * p)) * b
+		shift = shift + Vector3.new(0.085 * across, 0.075 * down, 0)
+		turned = turned * CFrame.Angles(math.rad(0.8) * math.sin(2 * p + 0.5) * b, math.rad(1.2) * math.sin(p - 0.9) * b, math.rad(-1.7) * math.sin(p - 0.5) * b)
+	end
+
+	-- all of this turns the gun around the right hand, not around the eye: the muzzle swings, the hands hold on
+	local hand = toCFrame(shown.Gun)
+	local grip = hand * gun.grip
+	-- in front of a wall the gun is pulled in and the muzzle goes up
+	local reach = -(hand * vector(gun.covered and gun.rig.Muzzle or gun.rig.BareMuzzle or gun.rig.Muzzle)).Z * SCALE
+	local ahead = RaycastParams.new()
+	ahead.FilterType = Enum.RaycastFilterType.Exclude
+	ahead.FilterDescendantsInstances = { camera, dust, character }
+	local hit = Settings.WallAmount > 0 and workspace:Raycast(look.Position, look.LookVector * (reach + 0.4), ahead)
+	local near = hit and math.min(1, (reach + 0.4 - hit.Distance) / (0.7 * reach)) or 0
+	local a = Sampler.spring(wall, near, 2.2 * quick, 0.85, dt) * Settings.WallAmount
+	shift = shift + Vector3.new(-0.15 * a, -0.30 * a, 1.3 * a)
+	turned = CFrame.Angles(math.rad(50) * a, math.rad(9) * a, math.rad(7) * a) * turned
+	local sway = CFrame.new(grip + shift) * turned * CFrame.new(grip * -1)
 	if drop > 0 then
 		sway = CFrame.new(0, -2.2 * drop * drop, 0.3 * drop) * CFrame.Angles(-0.9 * drop * drop, 0, 0.2 * drop) * sway
 	end
 
-	-- place every part
-	local base = look * sway
+	-- place every part, as seen from the eye
 	local world = {}
 	for _, name in ipairs({ "Gun", "Left Arm", "Right Arm" }) do
-		world[name] = base * toCFrame(shown[name])
+		world[name] = sway * toCFrame(shown[name])
 	end
 	local swing = math.rad(2.2) * j -- the elbows swing around the hands, which hold on
 	for name, side in pairs({ ["Left Arm"] = 1, ["Right Arm"] = 0.8 }) do
@@ -963,8 +1042,9 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 				b = b * rattle[bone]
 			end
 		end
-		cframes[i] = b * gun.offsets[i]
+		cframes[i] = look * shrink(b * gun.offsets[i])
 	end
+	local held = look * shrink(world.Gun) -- where the gun is in the world
 	workspace:BulkMoveTo(gun.parts, cframes, Enum.BulkMoveMode.FireCFrameChanged)
 
 	-- camera shake, zoom, blur, dot
@@ -972,23 +1052,24 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	shake = CFrame.new():Lerp(shake, Settings.ShakeAmount)
 	local js = j * Settings.ShakeAmount
 	shake = shake * CFrame.new(0, 0.14 * d * js, 0) * CFrame.Angles(math.rad(1.7 * d - 0.35 * pz) * js, 0, math.rad(-0.7 * px) * js)
+	local tip = Sampler.spring(jolt, 0, 7.5, 0.32, dt)
+	shake = shrink(shake) * CFrame.Angles(0, 0, math.rad(math.max(-1.6, math.min(1.6, tip))) * Settings.ShakeAmount)
 	camera.CFrame = look * shake
 	lastShake = shake
-	local goal = aiming and 1 or 0
-	aim = aim + (goal - aim) * (1 - math.exp(-dt * 11))
-	aimFov, aimBlur = gun.config.AimFov, gun.config.AimBlur
-	camera.FieldOfView = Settings.HipFov + (aimFov - Settings.HipFov) * aim
-	depthOfField.NearIntensity = aimBlur * aim
+	aim = math.max(0, math.min(1, Sampler.spring(aimSpring, aiming and 1 or 0, 2.6, 1, dt)))
+	zoom = zoom * math.exp(-dt * 13)
+	camera.FieldOfView = Settings.HipFov + (gun.config.AimFov - Settings.HipFov) * aim + zoom * Settings.ShakeAmount
+	depthOfField.NearIntensity = gun.config.AimBlur * aim
 	turnBlur.Size = math.max(0, math.sqrt(turnX * turnX + turnY * turnY) - 1.5) / 6 * Settings.TurnBlur
 	eye = camera.CFrame.Position
 	local d, p = gun.rig.Aim, gun.rig.Port
-	aimLine = world.Gun * Vector3.new(d[1], d[2], d[3]) - world.Gun.Position
-	port = world.Gun * CFrame.new(p[1], p[2], p[3])
+	aimLine = held * vector(d) - held.Position
+	port = held * CFrame.new(vector(p) * SCALE)
 	if gun.lens then
-		updateDot(gun, world.Gun, eye)
+		updateDot(gun, held, eye)
 	end
 	if gun.fx then
-		local level = updateEffects(gun, world.Gun, eye, dt) * gun.fx.E.light / 4.5 * Settings.ScreenFlash
+		local level = updateEffects(gun, held, eye, dt) * gun.fx.E.light / 4.5 * Settings.ScreenFlash
 		dazzle.Enabled = level > 0
 		dazzle.Brightness = 0.07 * level
 	end

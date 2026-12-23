@@ -1,4 +1,5 @@
-"""Build the gun, unwrap it, bake the textures:  python gun.py work_dir texture_dir [size] [set,set]"""
+"""Build the gun, unwrap it, bake the textures:  python gun.py work_dir texture_dir [size] [set,set]
+COLOURS=1 in front of the command: the shape is the same as last time, only colours, roughness and metal are baked again (seconds instead of minutes)"""
 import bpy, sys, os, math, time, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kit, mats
@@ -131,7 +132,7 @@ def unwrap(obs, margin=.0016, angle=58, blockers=None):
     print(f"  unwrap {obs[0]['set']}: {n[1]} islands, {n[0]} hidden ones shrunk, {np.median(np.repeat(d[:, 0], np.clip(d[:, 1], 1, 400).astype(int))):.1f} px/mm at 2048 (visibility {t1 - t0:.0f}s, packing {t2 - t1:.0f}s)", flush=True)
 
 
-def bake(objs, set_, out, size, samples=8, hide=()):
+def bake(objs, set_, out, size, samples=8, hide=(), keep=None):
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.samples = samples
@@ -146,6 +147,14 @@ def bake(objs, set_, out, size, samples=8, hide=()):
     from PIL import Image, ImageFilter
     for ch, sp in (('mask', 2 * samples if size <= 2048 else samples), ('color', 2), ('rm', 2), ('normal', samples)):
         t = time.time()
+        kept = f'{keep}/{set_}_{size}_mask.png'
+        again = os.environ.get('COLOURS') and os.path.exists(kept)
+        if again and ch == 'normal' and os.path.exists(f'{out}/{set_}_normal.png'):
+            continue
+        if again and ch == 'mask':
+            mk = bpy.data.images.load(kept); mk.colorspace_settings.name = 'Non-Color'
+            for m in ms: mats.use_mask(m.name, mk)
+            continue
         sc.cycles.samples = sp
         i = bpy.data.images.new(f'{set_}_{ch}', size, size, alpha=False, float_buffer=False)
         i.colorspace_settings.name = 'sRGB' if ch == 'color' else 'Non-Color'
@@ -167,7 +176,7 @@ def bake(objs, set_, out, size, samples=8, hide=()):
         i.save()
         if ch == 'mask':                                    # take the sampling grain out, then reuse
             Image.open(p).convert('RGB').filter(ImageFilter.GaussianBlur(size / 2048 * .8)).save(p)
-            mk = bpy.data.images.load(p)
+            os.replace(p, kept); mk = bpy.data.images.load(kept)
             mk.colorspace_settings.name = 'Non-Color'
             for m in ms:
                 mats.use_mask(m.name, mk)
@@ -176,7 +185,6 @@ def bake(objs, set_, out, size, samples=8, hide=()):
             r.save(f'{out}/{set_}_rough.png'); g.save(f'{out}/{set_}_metal.png')
             os.remove(p)
         print(f'  {set_} {ch} {time.time() - t:.1f}s', flush=True)
-    os.remove(f'{out}/{set_}_mask.png')
     for o in [*hide, *objs]:
         o.hide_render = False
 
@@ -206,7 +214,7 @@ if __name__ == '__main__':
     work, tex = sys.argv[1:3]
     size = int(sys.argv[3]) if len(sys.argv) > 3 else 2048
     only = sys.argv[4].split(',') if len(sys.argv) > 4 else None
-    os.makedirs(tex, exist_ok=True)
+    os.makedirs(tex, exist_ok=True); os.makedirs(work + '/mask', exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mats.setup(work + '/dec')
     t = time.time()
@@ -217,7 +225,7 @@ if __name__ == '__main__':
             continue
         mine = [o for o in obs.values() if o['set'] == s]
         hide = [o for o in obs.values() if o['set'] != s] if s in ALONE else [o for o in obs.values() if o['set'] == 'Glass']
-        bake(mine, s, tex, int(size * SIZE.get(s, 1)), hide=hide)
+        bake(mine, s, tex, int(size * SIZE.get(s, 1)), hide=hide, keep=work + '/mask')
     for s in SETS:
         if all(os.path.exists(f'{tex}/{s}_{c}.png') for c in ('color', 'rough', 'metal', 'normal')):
             m = baked_material(s if s.startswith('DE_') else 'AR15_' + s, s, tex)

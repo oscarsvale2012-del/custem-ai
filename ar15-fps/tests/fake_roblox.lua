@@ -36,6 +36,7 @@ C.__sub = function(a, b) assert(getmetatable(b) == V) return cf(a.p - b, a.r) en
 C.__add = function(a, b) assert(getmetatable(b) == V) return cf(a.p + b, a.r) end
 C.__index = function(a, k)
 	if k == "Position" then return a.p end
+	if k == "Rotation" then return cf(vec(), a.r) end
 	if k == "LookVector" then return vec(-a.r[3], -a.r[6], -a.r[9]) end
 	if k == "RightVector" then return vec(a.r[1], a.r[4], a.r[7]) end
 	if k == "UpVector" then return vec(a.r[2], a.r[5], a.r[8]) end
@@ -342,7 +343,7 @@ function watchShots(e) e.Event:Connect(function(o, d, name)
 	-- where does the dot on the glass appear from the eye? the bullet has to fly there
 	local lens = F.FindFirstChild(F.FindFirstChild(camera, "Viewmodel"), "Dot")
 	local s = dotState()
-	if s[1] and camera.FieldOfView < 35 then
+	if s[1] and camera.FieldOfView < 36 then
 		local p = lens.CFrame * vec((s[2] - 0.5) * lens.Size.X, (0.5 - s[3]) * lens.Size.Y, 0) - o
 		dirError = math.max(dirError, (p.Unit - d).Magnitude)
 		aimedShots = (aimedShots or 0) + 1

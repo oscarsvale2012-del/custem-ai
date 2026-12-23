@@ -12,6 +12,7 @@ L, g, S, folder, client = world.world(turned=0 if WHICH == 'AR15' else 180)     
 S.StartWith = WHICH if WHICH != 'both' else 'AR15'
 Rigs = {w: g.require(folder.Weapons[w].Rig) for w in ('AR15', 'Deagle')}
 client()
+K = S.GunScale                                        # the gun stands in the world in its real size, the animations are bigger numbers
 bad = 0
 now = [0.0]
 
@@ -60,7 +61,7 @@ def one_gun():
         b0, B = base(); w = 0
         for n, b in parts:
             x = mats[b]; p, R = pose(n)
-            w = max(w, np.abs(B.T @ (p - b0) - x[:3, :3] @ centre[n] - x[:3, 3]).max(), np.abs(B.T @ R - x[:3, :3]).max())
+            w = max(w, np.abs(B.T @ (p - b0) / K - x[:3, :3] @ centre[n] - x[:3, 3]).max(), np.abs(B.T @ R - x[:3, :3]).max())
         return w
 
     def at(clip, t):
@@ -156,20 +157,46 @@ def one_gun():
     run(.3 if WHICH == 'AR15' else .9)
     ok('magazine holds the right number', g.shots - n == cfg.MagazineSize, f'{g.shots - n} rounds')
     slide = [n_ for n_, b in parts if b == 'Bolt'][0]
-    rel = lambda A, B: A[1].T @ (B[0] - A[0])
+    rel = lambda A, B: A[1].T @ (B[0] - A[0]) / K
     o = {b: x for b, x in at('ReloadEmpty', 0).items()}
     e = np.linalg.inv(o['Gun']) @ np.r_[o['Bolt'][:3, :3] @ centre[slide] + o['Bolt'][:3, 3], 1]
     r = rel(pose(gunpart), pose(slide)) + centre[gunpart]
     ok('locked open after the last round', np.abs(r - e[:3]).max() < .003, f'{abs(r[2] - centre[slide][2]) * 104:.0f} mm back')
     n = g.shots; tap('MouseButton1'); t = 1 / 60; w = 0
-    for stop in np.arange(.2, lib['ReloadEmpty'].dur - .15, .15):
+    for stop in np.arange(.35, lib['ReloadEmpty'].dur - .15, .15):                  # the first moments belong to the hand-over: the hands flow out of the last shot
         run(stop - t); t = stop; w = max(w, diff(at('ReloadEmpty', t)))
     ok('ReloadEmpty: every part where Blender has it', w < .02 and g.shots == n, f'largest difference {w:.5f} studs')
     run(1)
     S.SwayAmount = S.JiggleAmount = 1
-    effects(); jiggle(gunpart, anim)
+    flow(gunpart); character(anim); effects(); jiggle(gunpart, anim)
     if WHICH == 'AR15':
         suppressor(at, diff, lib)
+
+
+def flow(gunpart):
+    """wild clicking on the aim key, starting and stopping: speed never jumps, only the hands push it. And a wall in front of the muzzle"""
+    h = 1 / 240; S.SwayAmount = S.JiggleAmount = 0
+    def where():
+        b0, B = base(); return B.T @ (pose(gunpart)[0] - b0) / K
+    a = []
+    for hold, rest in ((.08, .10), (.17, .06), (.30, .12), (.05, .05), (.5, .5)):
+        g.press('MouseButton2'); a.append(run(hold, h, where)); g.release('MouseButton2'); a.append(run(rest, h, where))
+    g.setSpeed(15); a.append(run(.5, h, where)); g.press('LeftShift'); g.setSpeed(24); a.append(run(.4, h, where)); g.press('MouseButton2'); a.append(run(.4, h, where)); g.release('MouseButton2'); g.release('LeftShift'); g.setSpeed(0); a.append(run(1, h, where))
+    a = np.concatenate(a); v = np.diff(a, axis=0) / h; st = np.abs(np.diff(v, axis=0)).max()
+    ok('changing your mind all the time: no jump, no kink', np.abs(v).max() < 14 and st < 3.2, f'fastest {np.abs(v).max():.1f} studs/s, biggest change of speed in 1/240 s {st:.2f}')
+    away = lambda: np.linalg.norm(np.array([*g.partPose('Muzzle').values()][:3]) - base()[0]); at = base()[0].copy(); far = away()
+    ok('the gun is as long as a real one', .6 < far < 4.2, f'the muzzle is {far:.2f} studs from the eye')
+    if WHICH == 'AR15':
+        g.stand(at[0], at[1], -4, 0, 0); g.lookAt(-20, at[1], -3); g.stand(-3.9, at[1], -3, np.pi / 2, 0); run(1.5); m = np.array([*g.partPose('Muzzle').values()][:3])
+        ok('close to a wall the muzzle stays out of it', m[0] > -5.5 and g.pitch() == 0, f'wall at -5.50, muzzle at {m[0]:.2f}, height {m[1] - at[1]:+.2f}')
+    g.stand(*map(float, at), 0, 0); run(1.5); S.SwayAmount = S.JiggleAmount = 1
+
+
+def character(anim):
+    """what makes the two guns feel different: the rifle shoves and is quiet again, the pistol flips up and comes back slowly"""
+    t = np.arange(0, 1, 1 / 240); d, _ = anim.shot_delta(t, False); up, back = d[:, 3], -d[:, 1]; top = up.argmax()
+    calm = t[np.nonzero(up > .2 * up.max())[0][-1]]; good = up.max() < 5 and calm < .16 if WHICH == 'AR15' else up.max() > 17 and calm > .25
+    ok('recoil: ' + ('a shove, quiet again before you notice' if WHICH == 'AR15' else 'the muzzle flips up and takes its time to come down'), good and .02 < back.max() < .06, f'{back.max() * 1000:.0f} mm back, {up.max():.1f} deg up after {t[top] * 1000:.0f} ms, down again after {calm * 1000:.0f} ms')
 
 
 def effects(Effect='Effect', Muzzle='Muzzle'):
@@ -217,7 +244,7 @@ def suppressor(at, diff, lib):
 def jiggle(gunpart, anim):
     """the live weight: start, stop, jump, land"""
     def off():
-        b0, B = base(); p, R = pose(gunpart); return np.r_[B.T @ (p - b0), np.degrees(np.arctan2(-(B.T @ R)[1, 2], (B.T @ R)[2, 2]))]
+        b0, B = base(); p, R = pose(gunpart); return np.r_[B.T @ (p - b0) / K, np.degrees(np.arctan2(-(B.T @ R)[1, 2], (B.T @ R)[2, 2]))]
     # the same movements with the jiggle off, so that only the weight remains
     def take(j, h, what):
         S.JiggleAmount = j; run(3); run(-now[0] % 8)                 # every take starts at the same moment of the idle

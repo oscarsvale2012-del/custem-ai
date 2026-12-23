@@ -14,6 +14,7 @@ return {
 		["Left Arm"] = { bone = "Left Arm", size = { 1.00000, 1.00000, 2.00000 }, center = { 0.00000, 0.00000, -1.00000 } },
 	},
 	Muzzle = { 0.00000, 0.00000, -1.54808 },
+	Grip = { 0.00000, -0.59615, 0.50000 }, -- the hand the gun turns around
 	Port = { 0.05769, 0.13462, -0.11538 }, -- where the empty cases come out
 	Case = { 0.1338, 0.3166 },
 	Aim = { 0.00000, 0.01200, -0.99993 }, -- the line over the sights

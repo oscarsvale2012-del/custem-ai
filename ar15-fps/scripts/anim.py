@@ -13,7 +13,7 @@ PIV = np.array([0, -150, -40.]) * .001                    # the gun turns about 
 SEAT = np.zeros(6)
 #              x      y      z      pitch  roll   yaw     (position of the pivot; pitch up +, roll top-to-right +, yaw to the left +)
 HIP = np.array([.094, .305, -.134, 1.0, -2.5, 3.8])
-ADS = np.array([0, .066, -(AXIS_Z + 40) * .001, 0, 0, 0])
+ADS = np.array([0, .118, -(AXIS_Z + 40) * .001, 0, 0, 0])
 RUN = np.array([.086, .325, -.146, -2.5, 9.0, 14.0])
 SPRINT = np.array([.085, .315, -.158, 10.0, 24.0, 44.0])
 TILT = np.array([.112, .345, -.070, 13.0, 31.0, 23.0])      # rifle lifted by one hand, magazine well turned to the left hand
@@ -141,7 +141,7 @@ def steps(t, f, gun, cam, air=.0, sharp=.35):
     return B * gun, H * cam
 
 
-HEFT = dict(f=2.5, z=.34, pitch=.34, yaw=.26, roll=.30, head=1.0)           # how much the gun hangs behind the hand: degrees per m/s2
+HEFT = dict(f=2.2, z=.36, pitch=.39, yaw=.30, roll=.33, head=1.0)           # how much the gun hangs behind the hand: degrees per m/s2
 
 
 def weigh(k, amount=1.0, seed=5):
@@ -287,14 +287,17 @@ FIRE = .52                                                # one shot from bang t
 
 
 def shot_delta(t, aim):
-    """recoil of one round, starting at t = 0: what it adds to the gun and to the head.
-    Straight back into the shoulder first, then the muzzle rises, dips a little under and settles. Shots simply add up."""
-    s, h = (.60, .80) if aim else (1.0, 1.0)
-    g = gam(t, .024) * np.array([.0006, -.034, .0010, .5, -.6, .1]) * s + gam(t, .056) * np.array([.0008, -.008, .0052, 3.3, -1.6, .75]) * s
-    g += hit(t, 0, np.array([.0005, 0, -.0014, .30, 2.1, .45]) * s, 12.5, 13) + hit(t, .125, np.array([0, .0030, -.0022, -1.1, .7, -.35]) * s, 2.7, 7.5, .03)
-    c = gam(t, .046) * np.array([0, -.0030, .0006, 1.05, .30, -.18]) * h + hit(t, 0, np.array([.0002, 0, .0004, .22, .75, .26]) * h, 14, 14) + hit(t, .12, np.array([0, 0, -.0005, -.32, -.15, .08]) * h, 2.8, 7, .03)
+    """recoil of one round, starting at t = 0: what it adds to the gun and to the head. A rifle does not flip, it shoves, and in three beats:
+    the bullet leaves (straight back into the shoulder), the bolt carrier hits the buffer (second shove, the muzzle rises),
+    the carrier slams home again (the whole gun is pulled forward and nods). Shots simply add up."""
+    s, h = (.72, .80) if aim else (1.0, 1.0)
+    v = lambda *q: np.array(q, float)
+    g = gam(t, .017) * v(.0003, -.0190, .0004, .35, -.30, .05) + gam(t - .034, .021) * v(.0004, -.0165, .0012, .95, -.50, .15) + gam(t, .058) * v(.0008, -.0060, .0046, 2.45, -1.10, .60)
+    g += hit(t, .088, v(0, .0050, -.0014, -1.35, .45, -.22), 6.5, 13, .006)
+    g += hit(t, 0, v(.0005, 0, -.0012, .28, 2.10, .44), 12.5, 13) + hit(t, .150, v(0, .0016, -.0014, -.60, .45, -.22), 2.9, 8, .03)
+    c = gam(t, .040) * v(0, -.0032, .0006, .95, .26, -.16) + hit(t, 0, v(.0003, 0, .0005, .30, .85, .30), 15, 15) + hit(t, .036, v(0, -.0007, .0003, .26, -.22, .10), 17, 20, .006) + hit(t, .13, v(0, 0, -.0005, -.32, -.15, .08), 2.8, 7, .03)
     w = (1 - mj((t - FIRE * .62) / (FIRE * .38)))[:, None] * (t >= 0)[:, None]
-    return g * w, c * w
+    return g * s * w, c * h * w
 
 
 def cycle(t):
@@ -303,13 +306,14 @@ def cycle(t):
     return b * (t >= 0), np.interp(t, [-.03, 0, .09, .17], [0, 1, 1, 0])
 
 
-CLIMB = (.34, .10)
+CLIMB = (.36, .11)                                        # degrees one round pushes the aim up, and to the side
+CLIMB_TIME = (28.0, .40)                                  # how fast that happens (per second), how long it takes to come back (seconds)
 
 
-def view_climb(t, up=.34, side=0.0):
+def view_climb(t, up=.36, side=0.0):
     """how far one round pushes the aim itself up; most of it comes back"""
-    x = np.maximum(t, 0)
-    e = (1 - np.exp(-x / .045)) * np.exp(-x / .55)
+    x = np.maximum(t, 0); a, f = CLIMB_TIME
+    e = a / (a - 1 / f) * (np.exp(-x / f) - np.exp(-a * x))
     return np.stack([0 * t, 0 * t, 0 * t, up * e, 0 * t, side * e], -1)
 
 

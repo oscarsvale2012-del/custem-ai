@@ -75,7 +75,7 @@ def rig_module(obs):
     f = lambda p: ', '.join(f'{x:.5f}' for x in p)
     co = [o for o in obs if o.name == anim.FLASH_PART][0]
     tip = max(v.co.y for v in co.data.vertices)
-    t += f'\t}},\n\tMuzzle = {{ {f(C3 @ [0, tip + .004, 0] * S)} }},\n\tPort = {{ {f(C3 @ np.array(anim.PORT) * S)} }}, -- where the empty cases come out\n\tCase = {{ {.0096 * anim.CASE[0] * S:.4f}, {.0445 * anim.CASE[1] * S:.4f} }},\n\tAim = {{ {f(C3 @ np.array(anim.AIM_DIR))} }}, -- the line over the sights\n'
+    t += f'\t}},\n\tMuzzle = {{ {f(C3 @ [0, tip + .004, 0] * S)} }},\n\tGrip = {{ {f(C3 @ np.array(anim.PIV) * S)} }}, -- the hand the gun turns around\n\tPort = {{ {f(C3 @ np.array(anim.PORT) * S)} }}, -- where the empty cases come out\n\tCase = {{ {.0096 * anim.CASE[0] * S:.4f}, {.0445 * anim.CASE[1] * S:.4f} }},\n\tAim = {{ {f(C3 @ np.array(anim.AIM_DIR))} }}, -- the line over the sights\n'
     def effect(E, nm):
         nonlocal t
         t += f'\t{nm} = {{ -- what a shot gives off, the same numbers as in Blender\n\t\tfront = {E["front"] * S:.3f}, light = {E["light"]}, smoke = {E["smoke"]}, portSmoke = {E["port_smoke"]}, sparks = {{ {E["sparks"][0]}, {E["sparks"][1]} }}, wisps = {E["wisps"]}, cover = {E["cover"]},\n\t\tjets = {{\n'
