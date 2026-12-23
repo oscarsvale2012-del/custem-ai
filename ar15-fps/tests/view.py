@@ -85,6 +85,7 @@ def thing(part):
         o = bpy.data.objects.new(name, mesh(name, v, f)); o.matrix_world = matrix(cf, size); key = (material, *map(round, [c * 255 for c in color]), round(clear, 2))
         if key not in mats: mats[key] = flat(str(key), color, .05 if clear > .2 else .3 if name == 'Case' else .85, .9 if name == 'Case' else .8 if 'Metal' in material else 0, 1 - clear)
         o.data.materials.append(mats[key])
+    if src.startswith(('W_Door', 'W_Crate', 'W_Barrel')) or name.startswith(('W_Door', 'W_Crate')): o.visible_glossy = False      # Roblox mirrors only the sky: a brown door in the floor would look like a stain
     bpy.context.scene.collection.objects.link(o); return o
 
 

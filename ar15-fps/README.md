@@ -72,7 +72,7 @@ Roblox checks every picture that is imported. There is still shooting in the gam
 | `roblox/FPS_Guns.rbxmx` | all scripts and animations, for your own game |
 | `roblox/sounds/`, `roblox/textures/` | sounds and pictures as single files |
 | `guns_in_the_game.mp4` | both guns as the game moves them: the real scripts, drawn by Blender |
-| `renders/` | pictures of the range |
+| `renders/` | pictures of the guns and the range; `all_80_pictures.jpg` shows every picture that is inside `FPS_Models.glb` |
 | `suppressor_and_scope.mp4`, `all_animations_ar15.mp4`, `all_animations_deagle.mp4` | every single animation with its name (made with the older, darker gun colours) |
 | `ar15_fps.blend`, `deagle_fps.blend` | the Blender scenes: rig, camera, animations (Blender 5.3 or newer) |
 | `roblox/*_Rig_Animated.fbx` | the skinned rigs with every clip, for other programs |
