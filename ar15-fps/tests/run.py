@@ -131,7 +131,7 @@ def one_gun():
     # rapid fire looks smooth: at 240 frames a second no jump between frames, and the kick builds up instead of restarting
     for _ in range(3):
         tap('R'); run(3.2)
-    gunpart = [n for n, b in parts if b == 'Gun'][0]
+    gunpart = {'AR15': 'AR15_Receiver', 'Deagle': 'DE_Frame'}[WHICH]          # always the same part, whatever order the table comes in
 
     def ang():
         R = base()[1].T @ pose(gunpart)[1]

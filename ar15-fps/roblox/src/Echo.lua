@@ -77,11 +77,9 @@ local BUILT_IN = { -- quiet stand-ins that come with Roblox, until the numbers i
 	HitWood = { "snap.mp3", "snap.wav" },
 	HitMetal = { "electronicpingshort.wav", "electronicpingshort.mp3" },
 	HitDirt = { "grass.mp3", "grass.ogg" },
-	HitBody = { "splat.mp3", "splat.wav" },
 	GlassCrack = { "snap.mp3", "snap.wav" },
 	GlassShatter = { "Glassbreak.wav", "glassbreak.mp3" },
 	WoodBreak = { "snap.mp3", "snap.wav" },
-	BodyFall = { "collide.mp3", "collide.wav" },
 }
 
 function Echo.id(name)

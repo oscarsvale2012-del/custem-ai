@@ -88,7 +88,6 @@ def light(brightness, reach, color=(214, 232, 236)):
 
 def pane(center, size, at=(0, 0, 0), turn=0): return part('BreakableGlass', center, size, 'SmoothPlastic', (196, 220, 214), at, turn, clear=.80, extra=fl('Reflectance', .12), shadow=False)
 def door(at, turn): return part('WoodenDoor', (2.1, 3.5, 0), (4.2, 7, .22), 'WoodPlanks', (118, 88, 60), at, turn)
-def dummy(at, turn): return part('TestDummy', (0, 2.5, 0), (2, 5, 1), 'Fabric', (92, 94, 70), at, turn)
 
 
 def corridor():
@@ -103,12 +102,11 @@ def corridor():
         if i in doors:                                              # a room behind the wall
             s += kit('DoorFrame', (0, 0, z)) + door((5.95, 0, z - 8.6), -90)
             s += kit('Floor', (11.9, 0, z)) + kit('Ceiling', (11.9, 0, z)) + kit('Wall_' + 'BA'[i % 2], (11.9, 0, z)) + kit('Wall_A', (6.0, 0, z - 5.5), -90) + kit('Wall_B', (19.0, 0, z - BAY + 5.5), 90) + kit('Lamp', (11.9, 0, z), kids=light(1.3, 16, (255, 226, 178)))
-            s += kit('Crate', (15.6, 0, z - 2.2), 12) + kit('BarrelRust', (16.0, 0, z - 10.8)) + dummy((14.4, 0, z - 6.5), 90)
+            s += kit('Crate', (15.6, 0, z - 2.2), 12) + kit('BarrelRust', (16.0, 0, z - 10.8))
     s += kit('Wall_A', (-6.5, 0, -5.5), -90)                        # behind you
     s += kit('Partition', (0, 0, -52)) + door((-2.1, 0, -52.3), 0) + pane((-3.8, 5.4, -52.3), (2, 4.4, .07)) + pane((3.8, 5.4, -52.3), (2, 4.4, .07))
     s += kit('EndWall', (0, 0, -104))
     s += kit('Crate', (3.9, 0, -8.8), 8) + kit('Crate', (4.2, 1.55, -8.7), 31) + kit('Crate', (-4.2, 0, -47.6), -14) + kit('Barrel', (4.2, 0, -45.4)) + kit('BarrelRust', (-4.3, 0, -69.5)) + kit('Crate', (4.0, 0, -88.5), 22)
-    s += dummy((-1.6, 0, -41), 180) + dummy((2.4, 0, -73), 172) + dummy((-2.2, 0, -96), 186)
     return O.item('Folder', 'Corridor', '', s)
 
 
@@ -128,7 +126,6 @@ def yard():
     for x, z, t in ((-14, -128, 90), (12, -140, 84), (-22, -158, 100), (20, -172, 90)):
         s += kit('Barrier', (x, 0, z), t)
     s += frame_glass(-6, -122, 6) + frame_glass(4, -134, 5, 8) + frame_glass(15, -121, 6, -15)
-    s += dummy((-6, 0, -132), 180) + dummy((8, 0, -152), 176) + dummy((-18, 0, -166), 190) + dummy((22, 0, -146), 165)
     s += door((-1.1, 0, -146), 0) + part('Post', (-1.35, 3.6, -146), (.4, 7.2, .5), *WOOD) + part('Post', (3.35, 3.6, -146), (.4, 7.2, .5), *WOOD) + part('Rail', (1, 7.3, -146), (5.1, .4, .5), *WOOD)
     for x, z, t in ((-24, -136, 10), (-22.4, -135.6, 40), (27, -160, 0), (8, -113, 25)):
         s += kit('Crate', (x, 0, z), t)

@@ -20,7 +20,7 @@ def flat(name, color, rough=.8, metal=0., alpha=1., image=None, glow=0., tint=(1
     m = bpy.data.materials.new(name); m.use_nodes = True; p = m.node_tree.nodes['Principled BSDF']; p.inputs['Base Color'].default_value = (*[c ** 2.2 for c in color], 1); p.inputs['Roughness'].default_value = rough; p.inputs['Metallic'].default_value = metal; p.inputs['Alpha'].default_value = alpha
     if image:
         t = m.node_tree.nodes.new('ShaderNodeTexImage'); t.image = image; t.extension = 'CLIP'; x = m.node_tree.nodes.new('ShaderNodeVectorMath'); x.operation = 'MULTIPLY'; x.inputs[1].default_value = tint; m.node_tree.links.new(t.outputs[0], x.inputs[0]); m.node_tree.links.new(x.outputs[0], p.inputs['Base Color']); m.node_tree.links.new(t.outputs[1], p.inputs['Alpha'])
-        if glow: m.node_tree.links.new(t.outputs[0], p.inputs['Emission Color']); p.inputs['Emission Strength'].default_value = glow
+        if glow: m.node_tree.links.new(x.outputs[0], p.inputs['Emission Color']); p.inputs['Emission Strength'].default_value = glow
     return m
 
 
@@ -46,7 +46,7 @@ for name, cls, size, cf, decal, color, clear, shape, src, material in D['parts']
     elif decal:
         im = pics.get(decal.split('//')[1]); tint = [c ** 2.2 for c in color]; q = [(.5, -.5, -.5), (-.5, -.5, -.5), (-.5, .5, -.5), (.5, .5, -.5)]              # the front face, seen from outside
         o = bpy.data.objects.new(name, mesh(name, q, [(0, 1, 2, 3)], [(0, 0), (1, 0), (1, 1), (0, 1)])); o.matrix_world = Matrix.Translation(Q @ P) @ (Q @ R @ S).to_4x4()
-        mats.setdefault(decal, flat(decal, (1, 1, 1), .35 if 'blood' in decal or 'wound' in decal else .85, 0, 1, im, 0, tint)); o.data.materials.append(mats[decal])
+        mats.setdefault(decal, flat(decal, (1, 1, 1), .85, 0, 1, im, 0, tint)); o.data.materials.append(mats[decal])
     else:
         v, f = WEDGE if cls == 'WedgePart' else CYL if shape == 'Cylinder' else BOX
         o = bpy.data.objects.new(name, mesh(name, v, f)); o.matrix_world = Matrix.Translation(Q @ P) @ (Q @ R @ S).to_4x4(); key = (material, *map(round, [c * 255 for c in color]), round(clear, 2))
@@ -60,7 +60,7 @@ if D.get('sight'):                                                              
     def card(n, x, y, w_, h_, z, m):
         q = [(x - w_ / 2, y - h_ / 2, z), (x + w_ / 2, y - h_ / 2, z), (x + w_ / 2, y + h_ / 2, z), (x - w_ / 2, y + h_ / 2, z)]; o = bpy.data.objects.new(n, mesh(n, q, [(0, 1, 2, 3)], [(0, 0), (1, 0), (1, 1), (0, 1)])); o.matrix_world = B; o.data.materials.append(m); o.visible_shadow = False; sc.collection.objects.link(o)
     card('lens', 0, 0, sx, sy, .0005, flat('lens', (1, 1, 1), .4, 0, 1, pics['lens'], .5))
-    if on: card('dot', (u - .5) * sx, (.5 - v) * sy, .066, .066, .001, flat('dot', (1, 1, 1), 1, 0, 1, pics['dot'], 6)); card('core', (u - .5) * sx, (.5 - v) * sy, .009, .009, .0015, (lambda m: (setattr(m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'], 'default_value', 9), m)[1])(flat('core', (1, .1, .07))))
+    if on: card('dot', (u - .5) * sx, (.5 - v) * sy, .066, .066, .001, flat('dot', (1, .1, .07), 1, 0, 1, pics['dot'], 6, (1, .012, .008))); card('core', (u - .5) * sx, (.5 - v) * sy, .009, .009, .0015, (lambda m: (setattr(m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'], 'default_value', 9), m)[1])(flat('core', (1, .1, .07))))
 cam = bpy.data.cameras.new('c'); co = bpy.data.objects.new('c', cam); sc.collection.objects.link(co); sc.camera = co; cf = D['camera']
 R = Matrix([cf[3 + 3 * i:6 + 3 * i] for i in range(3)]); co.matrix_world = Matrix.Translation(Q @ Vector(cf[:3])) @ (Q @ R).to_4x4()
 cam.sensor_fit = 'VERTICAL'; cam.angle = math.radians(D['fov']); cam.clip_start = .02; cam.clip_end = 3000

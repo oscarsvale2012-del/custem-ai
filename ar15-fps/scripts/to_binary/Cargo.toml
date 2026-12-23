@@ -1,0 +1,9 @@
+[package]
+name = "to_binary"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+rbx_binary = "*"
+rbx_xml = "*"
+rbx_dom_weak = "*"

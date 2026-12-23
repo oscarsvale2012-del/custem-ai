@@ -1,10 +1,10 @@
-"""The range in the stand-in for Roblox: glass, doors, dummies, blood, sounds, echo, light, bodycam text.
-python play.py glass|door|dummy|calm|look|plain|cloud        (every part runs on its own)"""
+"""The range in the stand-in for Roblox: glass, doors, sounds, echo, light, bodycam text.
+python play.py glass|door|server|calm|look|plain|cloud        (every part runs on its own)"""
 import sys, os, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import game as world
 PART = sys.argv[1]; bad = 0
-L, g, S, folder, client = world.world(imported={'plain': False, 'cloud': 'cloud'}.get(PART, True), turned=180 if PART == 'door' else 0, blood=PART == 'dummy')
+L, g, S, folder, client = world.world(imported={'plain': False, 'cloud': 'cloud'}.get(PART, True), turned=180 if PART == 'door' else 0)
 warned = [*g.warnings.values()]
 
 
@@ -63,36 +63,33 @@ def door():
     run(S.RepairAfter); ok('a new door after a while', kinds(shoot((5.9, 5.2, -30.8)))[1] == 'door')
 
 
-def dummy():
-    m = shoot((-1.6, 3.2, -41), (0, 4.5, -30)); b = [q for q in m if q[0] == 'body'][0]; model = b[1]; hum = model.Humanoid
-    ok('hit in the chest: wounded, not dead', 0 < hum.Health < 100 and b[3].Parent.Name == 'Torso', f'health {hum.Health:.0f}')
-    marks = g.count('Mark'); run(4); ok('it bleeds: drops, stains, less and less health', g.count('Mark') > marks and hum.Health < 60, f'{marks} -> {g.count("Mark")} marks, health {hum.Health:.0f}')
-    g.stand(0, 4.5, -30, 0, 0); shoot((-1.6, 3.0, -41), n=2); torso = model.Torso
-    ok('dead: the joints are loose, nothing breaks off', hum.Health == 0 and not torso.Neck.Enabled and L.eval('function(t) local n = 0 for _, d in ipairs(t:GetChildren()) do if d.ClassName == "BallSocketConstraint" then n = n + 1 end end return n end')(torso) == 5)
-    fr = lambda: L.eval('function(t) for _, d in ipairs(t:GetChildren()) do if d.ClassName == "BallSocketConstraint" then return d.MaxFrictionTorque end end end')(torso)
-    a = fr(); up = torso.FindFirstChild(torso, 'AlignOrientation') is not None; run(.8); b_ = fr(); run(2)
-    ok('it goes limp slowly', up and a > b_ > fr() == 12 and torso.FindFirstChild(torso, 'AlignOrientation') is None, f'friction {a:.0f} -> {b_:.0f} -> {fr():.0f}')
-    g.put(torso, 'AssemblyLinearVelocity', g.Vector3.new(0, 0, 0)); run(1); ok('a pool grows under the body', any(True for d in L.eval('function() local o = {} for _, d in ipairs(workspace.FPS_Effects:GetDescendants()) do if d.ClassName == "Decal" and d.Texture:find("pool") then o[#o + 1] = d end end return o end')().values()))
-    n = g.count('Skin'); run(S.RespawnDummies); ok('a new dummy stands up', g.count('Skin') == n and model.Parent is None)
-    m = shoot((2.4, 4.7, -73), (1.2, 4.5, -60)); b = [q for q in m if q[0] == 'body'][0]; ok('one shot in the head is enough', b[1].Humanoid.Health == 0 and b[-1] is True)
-    run(3); S.Blood = 'Off'; k = g.count('Mark'); shoot((-2.2, 3.2, -96), (-1, 4.5, -85)); run(2); ok('blood can be switched off', g.count('Mark') - k < 3, f'{g.count("Mark") - k} new marks')
-    # cheating: too far away, too fast, rubbish
+def server():
+    """cheating: too far away, too fast, rubbish. And other players are not hurt unless the owner of the game wants it"""
     F = folder.Fire; k = len(sent()); V = g.Vector3.new; far = V(0, 4, -100); F.FireServer(F, far, V(0, 0, -1), 'AR15', True); F.FireServer(F, V(float('nan'), 0, 0), V(0, 0, -1), 'AR15', True); F.FireServer(F, 'x', None, 5, True); ok('the server ignores impossible shots', len(sent()) == k)
-    eye = V(-1, 4.5, -85); run(1); k = len(sent())
+    g.stand(0, 4.5, -85, 0, 0); eye = V(0, 4.5, -85); run(1); k = len(sent())
     for _ in range(40): F.FireServer(F, eye, V(1, 0, 0), 'AR15', True)
     n = sum(q[0] == 'shot' for q in sent()[k:]); ok('and more shots than the gun can fire', n < 8, f'{n} of 40')
+    make = L.eval("""function() local m = Instance.new("Model") m.Name = "Other" local h = Instance.new("Humanoid") h.Health = 100 h.Parent = m
+        local p = Instance.new("Part") p.Name = "Torso" p.Anchored = true p.Size = Vector3.new(2, 2, 1) p.CFrame = CFrame.new(0, 4.5, -90) p.Parent = m m.Parent = workspace return h end""")
+    h = make(); run(2); m = shoot((0, 4.5, -90)); ok('other players are safe', h.Health == 100 and 'body' not in kinds(m), f'health {h.Health:.0f}, {kinds(m)}')
+    S.HurtPlayers = True; m = shoot((0, 4.5, -90)); ok('HurtPlayers: they lose health, nothing is drawn on them', h.Health == 66 and 'body' not in kinds(m) and all(q[2].part.Name != 'Torso' for q in m if q[0] == 'static'), f'health {h.Health:.0f}')
 
 
 def calm():
-    """the game as it is delivered: no blood anywhere"""
-    names = [*world.meshes(world.GAME + '/FPS_Models.glb')]; ok('no blood pictures in the 3D file, everything else is there', not [n for n in names if 'blood' in n or 'wound' in n] and len(names) == 126, f'{len(names)} models')
-    ok('blood is off', S.Blood == 'Off')
-    red = L.eval('function() local n = 0 for _, d in ipairs(workspace.FPS_Effects:GetDescendants()) do if d.Name == "Drop" or d.ClassName == "Decal" and (d.Texture:find("blood") or d.Texture:find("wound")) then n = n + 1 end end return n end')
-    for mode in ('Off', 'Realistic'):                                    # even if somebody switches it on: without pictures there is none
-        S.Blood = mode; z, at_ = ((-41, -30) if mode == 'Off' else (-96, -85)); x = -1.6 if mode == 'Off' else -2.2; k = g.count('Mark')
-        m = shoot((x, 3.2, z), (0, 4.5, at_)); hum = [q for q in m if q[0] == 'body'][0][1].Humanoid; run(1); a = hum.Health
-        ok(f'{mode}: the dummy is hurt, no blood', 0 < a < 100 and red() == 0 and g.count('Mark') - k < 3, f'health {a:.0f}, {g.count("Mark") - k} new marks')
-        shoot((x, 3.0, z), n=3); run(3); ok(f'{mode}: it falls, no blood', hum.Health == 0 and red() == 0, f'health {hum.Health:.0f}')
+    """nothing cruel anywhere: not in the scripts, not in the place, not in the names and not in the colours of the pictures"""
+    import re, io, json, struct, glob
+    from PIL import Image
+    bad_ = re.compile('blo' + 'od|wou' + 'nd|ble' + 'ed|splat|gor' + 'e|corpse|dummy|dummies', re.I)
+    top = os.path.join(world.H, '..'); files = [f for p in ('roblox/src/**/*.lua', 'roblox/*.rbxlx', 'roblox/*.rbxmx', 'scripts/*.py') for f in glob.glob(os.path.join(top, p), recursive=True)]
+    found = {os.path.basename(f): m.group() for f in files if (m := bad_.search(open(f).read()))}; ok('no such word in any script or in the place', not found and len(files) > 60, f'{len(files)} files {found}')
+    b = open(world.GAME + '/FPS_Models.glb', 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; j = json.loads(b[20:20 + n]); names = [q['name'] for q in j['nodes'] + j['images'] + j['materials'] + j['meshes']]
+    ok('nor in the 3D file, everything else is there', not [q for q in names if bad_.search(q)] and len(j['nodes']) == 120, f'{len(j["nodes"])} models, {len(j["images"])} pictures')
+    red = {}
+    for im in j['images']:                                               # how much of a picture is dark or strong red?
+        if im['name'].endswith(('_n', '_normal')): continue
+        v = j['bufferViews'][im['bufferView']]; a = v.get('byteOffset', 0); p = Image.open(io.BytesIO(b[28 + n:][a:a + v['byteLength']])).convert('RGBA').resize((128, 128)); q = np.asarray(p, float).reshape(-1, 4)
+        R, G, B, A = q.T; red[im['name']] = float(((R > 45) & (R > 2.2 * G) & (R > 2.2 * B) & (A > 40)).mean())
+    much = {k: round(v, 3) for k, v in red.items() if v > .012}; ok('no red pictures, only the orange of the muzzle flash', set(much) <= {'flash_front', 'flash_side'}, f'{len(red)} looked at, {much}')
 
 
 def look():
@@ -130,7 +127,7 @@ def plain():
 
 def cloud():
     """the published game: nothing was imported by hand, the server loads the uploaded files"""
-    ok('all models came in, a failed download was tried again', g.count('Skin') > 40 and len(warned) == 2 and all('try 1' in w for w in warned), str(warned)[:150])
+    ok('all models came in, a failed download was tried again', g.count('AR15_Receiver') + len([*world.meshes(world.GAME + '/FPS_Models.glb')]) > 100 and len(warned) == 2 and all('try 1' in w for w in warned), str(warned)[:150])
     ok('the gun is there with its colours', bool(g.shown()) and g.partClear('AR15_Receiver') == 0)
     m = shoot((-5.72, 5.5, -22), (0, 4.5, -20)); ok('and it shoots', kinds(m)[1] == 'glass', str(kinds(m)))
 

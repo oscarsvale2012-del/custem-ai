@@ -1,9 +1,9 @@
 """Everything that stands around in the shooting range, as one 3D file for Roblox (1 unit = 1 stud):
-python world_kit.py texture_dir picture_dir arm_texture_dir out.blend [game_dir]
+python world_kit.py texture_dir picture_dir out.blend [game_dir]
 Names: W_... = models, Pic_... = little cards that only carry a picture (this way all pictures arrive with one import)."""
 import bpy, bmesh, sys, os, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import kit as K, kit_textures as T, r6arms
+import kit as K, kit_textures as T
 from manifold3d import Manifold as M, CrossSection as C
 from mats import N
 BAY, WIDE, HIGH, THICK = 13, 11, 9.5, .9
@@ -212,92 +212,9 @@ def door():
     return pieces
 
 
-# ------------------------------------------------------------------ dummy
-def fabric(name, kind):
-    m = bpy.data.materials.new(name); k = N(m); geo = k.n('NewGeometry'); P = geo.outputs['Position']; s = k.n('SeparateXYZ'); k.link(P, s.inputs[0]); Xx, Y, Z = s.outputs
-    A = lambda a: k.math('ABSOLUTE', a); tri = lambda v, per: k.math('PINGPONG', k.math('DIVIDE', v, per / 2), 1.0)
-    big, mid, fine = k.noise(P, 1.9, 4), k.noise(P, 9, 5, .62), k.noise(P, 90, 3); su = k.math('ADD', Xx, Y)
-    if kind == 'camo':
-        blob = lambda sc, off, lo, hi: k.ramp(k.noise(k.vec('ADD', k.vec('MULTIPLY', P, (1.0, 1.0, .62)), off), sc, 3, .5), lo, hi)
-        c = k.mix(blob(2.3, (3, 9, 1), .47, .53), (.060, .066, .038), (.112, .096, .058)); c = k.mix(blob(3.4, (31, 5, 17), .54, .58), c, (.036, .042, .023)); c = k.mix(blob(5.0, (7, 41, 23), .62, .65), c, (.040, .026, .015)); c = k.mix(blob(6.6, (57, 11, 3), .67, .69), c, (.160, .145, .102))
-        warp = k.math('ADD', k.math('MULTIPLY', k.noise(P, 1.6, 3), 1.3), k.math('MULTIPLY', su, .2)); f = k.math('SINE', k.math('MULTIPLY', k.math('ADD', Z, warp), 13.0)); f2 = k.math('SINE', k.math('MULTIPLY', k.math('ADD', Z, k.math('MULTIPLY', warp, -1.4)), 7.5))
-        fo = k.math('ADD', k.math('SUBTRACT', 1.0, k.math('POWER', A(f), .7)), k.math('SUBTRACT', 1.0, k.math('POWER', A(f2), .8)))
-        h = k.math('ADD', k.math('MULTIPLY', fo, .030), k.math('MULTIPLY', k.math('ADD', tri(su, .02), tri(Z, .02)), .0012)); c = k.mix(k.math('MULTIPLY', k.ramp(fo, .9, .1), .4), c, (.018, .018, .012)); r = .9; bump = 1.0
-    elif kind == 'nylon':                                      # carrier: coyote brown with rows of webbing
-        c = k.mix(k.ramp(mid, .3, .75), (.115, .080, .046), (.180, .130, .080)); row = k.ramp(tri(Z, .27), .40, .50); st = k.math('MULTIPLY', row, k.ramp(tri(Xx, .36), .90, .96))
-        c = k.mix(k.math('MULTIPLY', row, .35), c, (.090, .062, .036)); c = k.mix(st, c, (.05, .035, .02)); h = k.math('ADD', k.math('MULTIPLY', row, .022), k.math('ADD', k.math('MULTIPLY', st, -.010), k.math('MULTIPLY', k.math('ADD', tri(su, .016), tri(Z, .016)), .0015))); r = .82; bump = 1.0
-    elif kind == 'knit':
-        c = k.mix(k.ramp(mid, .3, .7), (.014, .014, .015), (.030, .030, .031)); h = k.math('MULTIPLY', k.math('MULTIPLY', tri(su, .035), tri(Z, .028)), .008); r = .95; bump = 1.0
-    elif kind == 'shell':
-        c = k.mix(k.ramp(mid, .35, .7), (.075, .070, .045), (.110, .100, .064)); w = k.ramp(k.noise(P, 14, 8, .7), .61, .66); c = k.mix(w, c, (.020, .020, .019)); h = k.math('MULTIPLY', fine, .003); r = k.mixf(w, .62, .4); bump = 1.0
-    elif kind == 'leather':
-        c = k.mix(k.ramp(mid, .35, .8), (.050, .036, .022), (.105, .074, .044)); h = k.math('MULTIPLY', k.math('ADD', fine, mid), .006); r = .68; bump = 1.0
-    elif kind == 'black':
-        c = k.mix(k.ramp(mid, .4, .8), (.012, .012, .012), (.035, .034, .032)); h = k.math('MULTIPLY', fine, .003); r = .58; bump = 1.0
-    else:                                                       # goggle lens
-        c = k.mix(k.ramp(Z, 5.0, 5.4), (.010, .012, .014), (.050, .040, .020)); h = k.math('MULTIPLY', fine, .0002); r = .06; bump = .2
-    if kind != 'lens':
-        d = k.math('MULTIPLY', k.ramp(k.math('ADD', big, k.math('MULTIPLY', mid, .5)), .70, .95), .5); c = k.mix(d, c, (.075, .058, .040))
-        c = k.mix(k.math('MULTIPLY', k.ramp(Z, 1.3, .1), .55), c, (.075, .058, .040))
-    ao = k.n('AmbientOcclusion', samples=8); ao.inputs['Distance'].default_value = .35; c = k.mix(k.ramp(ao.outputs[1], .25, .95, .85, 0), c, (.004, .004, .004))
-    pr, out, bp = k.n('BsdfPrincipled'), k.n('OutputMaterial'), k.n('Bump'); bp.inputs['Distance'].default_value = bump
-    k.link(h, bp.inputs['Height']); k.put(pr.inputs['Base Color'], c); k.put(pr.inputs['Roughness'], r); k.link(bp.outputs[0], pr.inputs['Normal']); k.link(pr.outputs[0], out.inputs[0])
-    return m
-
-
-def rounded(name, x, y, z, r, mat, taper=(1, 1), seg=3):
-    """rounded box between x = (x0, x1) and so on; taper = how wide the top is"""
-    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1)
-    for v in bm.verts:
-        up = v.co.z > 0; v.co = ((x[0] + x[1]) / 2 + v.co.x * (x[1] - x[0]) * (taper[0] if up else 1), (y[0] + y[1]) / 2 + v.co.y * (y[1] - y[0]) * (taper[1] if up else 1), (z[0] + z[1]) / 2 + v.co.z * (z[1] - z[0]))
-    bmesh.ops.bevel(bm, geom=bm.edges[:] + bm.verts[:], offset=r, segments=seg, profile=.5, affect='EDGES')
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); me.materials.append(mat); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
-    o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
-
-
-def dummy(tex, arm_tex):
-    m = {n: fabric('D_' + n, n) for n in ('camo', 'nylon', 'knit', 'shell', 'leather', 'black', 'lens')}
-    R = lambda *a, **k: rounded('part', *a, **k)
-    G = {}
-    G['Torso'] = [R((-.98, .98), (-.47, .47), (2.02, 3.98), .14, m['camo']), R((-.80, .80), (.40, .64), (2.55, 3.82), .10, m['nylon'], (.80, 1)), R((-.80, .80), (-.64, -.40), (2.55, 3.82), .10, m['nylon'], (.80, 1)),
-                  *[R((x - .24, x + .24), (.58, .84), (2.50, 3.10), .06, m['nylon']) for x in (-.54, 0, .54)], *[R((x - .20, x + .20), (.80, .87), (2.84, 3.14), .03, m['black']) for x in (-.54, 0, .54)],
-                  R((-.995, .995), (-.49, .49), (2.62, 3.12), .10, m['nylon']), R((-1.0, 1.0), (-.495, .495), (2.04, 2.30), .08, m['black']), *[R((x - .17, x + .17), (-.55, .55), (3.80, 4.04), .08, m['nylon']) for x in (-.55, .55)],
-                  R((-.42, .30), (-.80, -.60), (2.75, 3.50), .08, m['nylon']), R((.52, .80), (.56, .74), (3.22, 3.62), .05, m['black'])]
-    for s, n in ((1, 'RightLeg'), (-1, 'LeftLeg')):
-        a, b = sorted((s * .02, s * .98))
-        G[n] = [R((a, b), (-.47, .47), (.42, 1.99), .13, m['camo']), R((a + .01, b - .01), (-.485, .52), (.10, .62), .13, m['leather']), R((a - .01, b + .01), (-.50, .56), (0, .14), .05, m['black']), R((a + .14, b - .14), (.42, .60), (1.02, 1.52), .09, m['black']), R((a - .005, b + .005), (-.48, .48), (1.18, 1.30), .04, m['black'])]
-    G['Head'] = [R((-.50, .50), (-.50, .50), (3.98, 5.10), .30, m['knit'], seg=5), R((-.62, .62), (-.64, .60), (4.72, 5.36), .30, m['shell'], (.90, .90), seg=5), R((-.52, .52), (.40, .62), (4.44, 4.82), .10, m['black']), R((-.42, .42), (.58, .665), (4.50, 4.76), .07, m['lens'], seg=4),
-                 *[R((min(s * .48, s * .68), max(s * .48, s * .68)), (-.22, .20), (4.32, 4.80), .08, m['black']) for s in (1, -1)], R((-.10, .10), (.55, .66), (5.00, 5.20), .03, m['black'])]
-    obs = []
-    for n, L in G.items():
-        bpy.ops.object.select_all(action='DESELECT')
-        for o in L: o.select_set(True)
-        bpy.context.view_layer.objects.active = L[0]; bpy.ops.object.join(); o = L[0]; o.name = o.data.name = 'W_Dummy_' + n; o['sheet'] = 'Dummy'
-        md = o.modifiers.new('w', 'WEIGHTED_NORMAL'); md.keep_sharp = False; bpy.ops.object.modifier_apply(modifier='w'); obs.append(o); OBJ[o.name] = o
-    bpy.ops.object.select_all(action='DESELECT')
-    for o in obs: o.select_set(True)
-    bpy.context.view_layer.objects.active = obs[0]
-    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(62), island_margin=.0025); bpy.ops.object.mode_set(mode='OBJECT')
-    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.use_denoising = False; b = sc.render.bake; b.margin = 6; b.use_pass_direct = b.use_pass_indirect = False; b.use_pass_color = True
-    if not os.path.exists(f'{tex}/Dummy_normal.png'):
-        for ch, ty, sp in (('color', 'DIFFUSE', 6), ('rough', 'ROUGHNESS', 1), ('normal', 'NORMAL', 2)):
-            i = bpy.data.images.new('Dummy_' + ch, PX, PX, alpha=False); i.colorspace_settings.name = 'sRGB' if ch == 'color' else 'Non-Color'; sc.cycles.samples = sp
-            for q in m.values():
-                x = q.node_tree.nodes.get('BAKE') or q.node_tree.nodes.new('ShaderNodeTexImage'); x.name = 'BAKE'; x.image = i; q.node_tree.nodes.active = x
-            bpy.ops.object.bake(type=ty, use_clear=True); i.filepath_raw = f'{tex}/Dummy_{ch}.png'; i.file_format = 'PNG'; i.save(); print('  dummy', ch, flush=True)
-    for n, s in (('RightArm', 1), ('LeftArm', -1)):
-        o = r6arms.mesh('W_Dummy_' + n); o['sheet'] = 'Arms'
-        for v in o.data.vertices:
-            x, y, z = (q * 1000 / r6arms.STUD for q in v.co); v.co = (x * .98 + s * 1.5, z * .98, 4 - y)
-        md = o.modifiers.new('w', 'WEIGHTED_NORMAL'); md.keep_sharp = False; bpy.context.view_layer.objects.active = o; bpy.ops.object.modifier_apply(modifier='w'); OBJ[o.name] = o
-    import shutil
-    for ch in ('color', 'rough', 'normal'):
-        shutil.copy(f'{arm_tex}/Arms_{ch}.png', f'{tex}/Arms_{ch}.png')
-
-
 def pictures(pic):
     """one small card per picture"""
-    for i, f in enumerate(sorted(q[:-4] for q in os.listdir(pic) if q.endswith('.png') and not q.startswith(('blood', 'wound')))):       # no blood: Roblox gave a warning for it
+    for i, f in enumerate(sorted(q[:-4] for q in os.listdir(pic) if q.endswith('.png'))):
         me = bpy.data.meshes.new('Pic_' + f); x, y = 30 + i % 10 * 1.2, i // 10 * 1.2
         me.from_pydata([(x, y, 0), (x + 1, y, 0), (x + 1, y, 1), (x, y, 1)], [], [(0, 1, 2), (0, 2, 3)]); u = me.uv_layers.new(name='UVMap'); u.data.foreach_set('uv', [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1])
         o = bpy.data.objects.new('Pic_' + f, me); bpy.context.scene.collection.objects.link(o); o['picture'] = f; OBJ[o.name] = o
@@ -347,13 +264,13 @@ def data():
 
 
 def main():
-    tex, pic, arm_tex, blend = sys.argv[1:5]
+    tex, pic, blend = sys.argv[1:4]
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    corridor(); props(); pieces = door(); dummy(tex, arm_tex); pictures(pic); materials(tex, pic)
+    corridor(); props(); pieces = door(); pictures(pic); materials(tex, pic)
     big = max(OBJ.values(), key=lambda o: len(o.data.polygons)); print('models', len(OBJ), 'triangles', sum(len(p.vertices) - 2 for o in OBJ.values() for p in o.data.polygons), 'biggest', big.name, len(big.data.polygons), 'door pieces', len(pieces))
     bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True)
-    if len(sys.argv) > 5:
-        game = sys.argv[5]; os.makedirs(game + '/src', exist_ok=True); open(game + '/src/Kit.lua', 'w').write(data()); export(game + '/World_Kit.glb')
+    if len(sys.argv) > 4:
+        game = sys.argv[4]; os.makedirs(game + '/src', exist_ok=True); open(game + '/src/Kit.lua', 'w').write(data()); export(game + '/World_Kit.glb')
 
 
 if __name__ == '__main__':

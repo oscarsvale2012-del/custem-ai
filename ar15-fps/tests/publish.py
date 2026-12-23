@@ -40,5 +40,5 @@ for path, kind, b in got[:-1]:
 b = open(t + '/FPS_Models.glb', 'rb').read(); n = struct.unpack('<I', b[12:16])[0]; want = [q['name'] for q in json.loads(b[20:20 + n])['nodes']]
 ok('every model is uploaded exactly once', sorted(names) == sorted(want), f'{len(names)} models in {len(got) - 1} files of {[round(len(q[2]) / 1e6, 1) for q in got[:-1]]} MB')
 ids = [1000 + i + 1 for i in range(len(got) - 1)]; ok('the place knows the new numbers and is only saved', got[-1][0].endswith('/55/places/77/versions?versionType=Saved') and f'Models = {{ {", ".join(map(str, ids))} }},'.encode() in got[-1][2])
-k = len(got); r = run('published', '--sounds'); ok('second time: only the sounds are new, then it is published', len(got) - k == 14 and got[-1][0].endswith('Published') and b'GlassCrack = 10' in got[-1][2], r.stderr[-300:])
+k = len(got); r = run('published', '--sounds'); ok('second time: only the sounds are new, then it is published', len(got) - k == 12 and got[-1][0].endswith('Published') and b'GlassCrack = 10' in got[-1][2], r.stderr[-300:])
 sys.exit(bad > 0)

@@ -1,8 +1,7 @@
--- The world's side of the guns. Runs on the server: checks every shot, breaks glass and doors, looks after the test dummies.
+-- The world's side of the guns. Runs on the server: checks every shot, breaks glass and doors.
 -- Any part in the Workspace with one of these names comes to life, wherever you put it and whatever size it has:
 --   BreakableGlass   a pane that cracks and shatters
 --   WoodenDoor       a door of boards that swings, gets holes and breaks into pieces (the hinges are on its left side)
---   TestDummy        a dummy stands here
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
 local PhysicsService = game:GetService("PhysicsService")
@@ -23,11 +22,11 @@ local Kit = require(folder:WaitForChild("Kit"))
 local Fire = folder:WaitForChild("Fire") -- player -> server
 local Effects = folder:WaitForChild("Effects") -- server -> everybody
 
-pcall(function() -- shards and splinters do not trip anybody; doors do not jam in their frames; arms do not fight the body
-	for _, name in ipairs({ "FPS_Debris", "FPS_Door", "FPS_Limb", "FPS_Body" }) do
+pcall(function() -- shards and splinters do not trip anybody; doors do not jam in their frames
+	for _, name in ipairs({ "FPS_Debris", "FPS_Door", "FPS_Body" }) do
 		PhysicsService:RegisterCollisionGroup(name)
 	end
-	for _, pair in ipairs({ { "FPS_Debris", "FPS_Debris" }, { "FPS_Debris", "FPS_Body" }, { "FPS_Debris", "FPS_Limb" }, { "FPS_Debris", "FPS_Door" }, { "FPS_Door", "FPS_Door" }, { "FPS_Limb", "FPS_Limb" }, { "FPS_Limb", "FPS_Body" } }) do
+	for _, pair in ipairs({ { "FPS_Debris", "FPS_Debris" }, { "FPS_Debris", "FPS_Body" }, { "FPS_Debris", "FPS_Door" }, { "FPS_Door", "FPS_Door" } }) do
 		PhysicsService:CollisionGroupSetCollidable(pair[1], pair[2], false)
 	end
 	folder:SetAttribute("Groups", true)
@@ -330,228 +329,16 @@ for _, spot in ipairs(named("WoodenDoor")) do
 	buildDoor(spot)
 end
 
------------------------------------------------------------------- test dummies
-local LIMBS = { -- name = size, place, joint name, joint seen from the torso, joint seen from the limb, picture of the kit, how far it bends, how far it twists
-	["Head"] = { Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 4.6, 0), "Neck", Vector3.new(0, 1, 0), Vector3.new(0, -0.6, 0), "W_Dummy_Head", 45, 50 },
-	["Right Arm"] = { Vector3.new(1, 2, 1), Vector3.new(1.5, 3, 0), "Right Shoulder", Vector3.new(1, 0.8, 0), Vector3.new(-0.5, 0.8, 0), "W_Dummy_RightArm", 105, 60 },
-	["Left Arm"] = { Vector3.new(1, 2, 1), Vector3.new(-1.5, 3, 0), "Left Shoulder", Vector3.new(-1, 0.8, 0), Vector3.new(0.5, 0.8, 0), "W_Dummy_LeftArm", 105, 60 },
-	["Right Leg"] = { Vector3.new(1, 2, 1), Vector3.new(0.5, 1, 0), "Right Hip", Vector3.new(0.5, -1, 0), Vector3.new(0, 1, 0), "W_Dummy_RightLeg", 80, 20 },
-	["Left Leg"] = { Vector3.new(1, 2, 1), Vector3.new(-0.5, 1, 0), "Left Hip", Vector3.new(-0.5, -1, 0), Vector3.new(0, 1, 0), "W_Dummy_LeftLeg", 80, 20 },
-}
-local dummies = {}
-
-local function buildDummy(spot)
-	local ground = CFrame.new(spot.Position - Vector3.new(0, spot.Size.Y / 2, 0)) * (spot.CFrame - spot.Position)
-	local model = Instance.new("Model")
-	model.Name = "TestDummy"
-	local function limb(name, size, place, kit, color)
-		local p = Instance.new("Part")
-		p.Name, p.Size = name, size
-		p.CFrame = ground * CFrame.new(place)
-		p.Color = color
-		p.Material = Enum.Material.Fabric
-		p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
-		p.CollisionGroup = group("FPS_Body")
-		p.CanTouch = false
-		p.Parent = model
-		local skin, at = nil, nil
-		if kit then
-			skin, at = piece(kit)
-		end
-		if skin then
-			skin.Name = "Skin"
-			skin.Anchored = false
-			skin.Massless = true
-			skin.CanQuery = true -- bullets meet the uniform, not the block inside
-			skin.CastShadow = true
-			skin.CFrame = ground * at
-			skin.Parent = p
-			local weld = Instance.new("WeldConstraint")
-			weld.Part0, weld.Part1 = p, skin
-			weld.Parent = skin
-			p.Transparency, p.CanQuery, p.CastShadow = 1, false, false
-		end
-		return p
-	end
-	local root = limb("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), nil, Color3.new(0, 0, 0))
-	root.Transparency, root.CanQuery, root.CastShadow = 1, false, false
-	local torso = limb("Torso", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), "W_Dummy_Torso", Color3.fromRGB(92, 94, 70))
-	local dummy = { model = model, torso = torso, root = root, joints = {}, spot = spot, bleeding = 0 }
-	local function joint(name, a, b, c0, c1, parent)
-		local m = Instance.new("Motor6D")
-		m.Name = name
-		m.Part0, m.Part1 = a, b
-		m.C0, m.C1 = CFrame.new(c0), CFrame.new(c1)
-		m.Parent = parent
-		return m
-	end
-	joint("RootJoint", root, torso, Vector3.new(), Vector3.new(), root)
-	for name, l in pairs(LIMBS) do
-		local p = limb(name, l[1], l[2], l[6], name == "Head" and Color3.fromRGB(70, 72, 60) or string.find(name, "Arm") and Color3.fromRGB(92, 94, 70) or Color3.fromRGB(82, 82, 64))
-		table.insert(dummy.joints, { motor = joint(l[3], torso, p, l[4], l[5], torso), limb = p, info = l })
-	end
-	local humanoid = Instance.new("Humanoid")
-	humanoid.RigType = Enum.HumanoidRigType.R6
-	humanoid.BreakJointsOnDeath = false
-	humanoid.RequiresNeck = false
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-	humanoid.MaxHealth, humanoid.Health = 100, 100
-	humanoid.WalkSpeed, humanoid.JumpPower, humanoid.AutoRotate = 0, 0, false
-	humanoid.Parent = model
-	dummy.humanoid = humanoid
-	model.PrimaryPart = root
-	model.Parent = spot.Parent
-	CollectionService:AddTag(model, "TestDummy")
-	pcall(function()
-		root:SetNetworkOwner(nil)
-	end)
-	dummies[model] = dummy
-	return dummy
-end
-
--- goes limp slowly: the joints turn into loose ones with a lot of friction that fades, while an unseen hand lets go of the body
-local function die(dummy, direction, head)
-	if dummy.dead then
+------------------------------------------------------------------ other players: only if Settings.HurtPlayers is on. They lose health, nothing is shown
+local function hitPlayer(hit, gun)
+	local humanoid = hit.owner:FindFirstChildOfClass("Humanoid")
+	if not (humanoid and Settings.HurtPlayers) then
 		return
 	end
-	dummy.dead = true
-	dummy.humanoid.Health = 0
-	local model, torso, root = dummy.model, dummy.torso, dummy.root
-	root.CanCollide = false
-	root.Massless = true
-	local joints, mass = {}, 0
-	for _, j in ipairs(dummy.joints) do
-		local l = j.info
-		j.motor.Enabled = false
-		local function attach(part, at)
-			local a = Instance.new("Attachment")
-			-- the limb hangs along the x of the joint, so that bending and twisting are what they should be
-			local down = l[3] == "Neck" and CFrame.Angles(0, 0, math.pi / 2) or CFrame.Angles(0, 0, -math.pi / 2)
-			a.CFrame = CFrame.new(at) * down
-			a.Parent = part
-			return a
-		end
-		local ball = Instance.new("BallSocketConstraint")
-		ball.Attachment0, ball.Attachment1 = attach(torso, l[4]), attach(j.limb, l[5])
-		ball.LimitsEnabled, ball.UpperAngle = true, l[7]
-		ball.TwistLimitsEnabled, ball.TwistLowerAngle, ball.TwistUpperAngle = true, -l[8], l[8]
-		ball.Restitution = 0
-		ball.Parent = torso
-		table.insert(joints, ball)
-	end
-	for _, p in ipairs({ torso, dummy.joints[1].limb, dummy.joints[2].limb, dummy.joints[3].limb, dummy.joints[4].limb, dummy.joints[5].limb }) do
-		local solid = Instance.new("Part") -- a humanoid switches the collisions of arms and legs off, so each limb gets a body of its own
-		solid.Name = "Solid"
-		solid.Size = p.Size * 0.86
-		solid.CFrame = p.CFrame
-		solid.Transparency = 1
-		solid.CanQuery, solid.CanTouch, solid.CastShadow, solid.Massless = false, false, false, true
-		solid.CollisionGroup = group("FPS_Limb")
-		solid.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.9, 0)
-		solid.Parent = p
-		local weld = Instance.new("WeldConstraint")
-		weld.Part0, weld.Part1 = p, solid
-		weld.Parent = solid
-		mass = mass + p:GetMass()
-		pcall(function()
-			p:SetNetworkOwner(nil)
-		end)
-	end
-	local center = Instance.new("Attachment")
-	center.Parent = torso
-	local upright = Instance.new("AlignOrientation")
-	upright.Mode = Enum.OrientationAlignmentMode.OneAttachment
-	upright.Attachment0 = center
-	upright.Responsiveness = 9
-	upright.Parent = torso
-	local lift = Instance.new("VectorForce")
-	lift.Attachment0 = center
-	lift.ApplyAtCenterOfMass = true
-	lift.RelativeTo = Enum.ActuatorRelativeTo.World
-	lift.Parent = torso
-	local start, weight = torso.CFrame, mass * workspace.Gravity
-	local lean = Vector3.new(0, 1, 0):Cross(direction)
-	lean = lean.Magnitude > 0.05 and lean.Unit or start.RightVector
-	torso:ApplyImpulse(direction * mass * (head and 7 or 5))
-	local long, time = head and 0.55 or 1.9, 0
-	while time < long and model.Parent do
-		local k = 1 - time / long -- 1 = still standing, 0 = nothing holds any more
-		upright.CFrame = CFrame.fromAxisAngle(lean, 1.0 * (1 - k) ^ 1.6) * (start - start.Position)
-		upright.MaxTorque = weight * 5 * k * k
-		lift.Force = Vector3.new(0, weight * 0.93 * k ^ 0.7, 0)
-		for _, ball in ipairs(joints) do
-			ball.MaxFrictionTorque = 12 + 460 * k * k
-		end
-		time = time + RunService.Heartbeat:Wait()
-	end
-	upright:Destroy()
-	lift:Destroy()
-	for _, ball in ipairs(joints) do
-		ball.MaxFrictionTorque = 12
-	end
-	if Settings.RespawnDummies > 0 then
-		task.wait(Settings.RespawnDummies)
-		dummies[model] = nil
-		model:Destroy()
-		buildDummy(dummy.spot)
-	end
-end
-
-local function hitBody(hit, direction, gun)
-	local model = hit.owner
-	local dummy = dummies[model]
-	local humanoid = model:FindFirstChildOfClass("Humanoid")
-	if not humanoid or (not dummy and not Settings.HurtPlayers and Players:GetPlayerFromCharacter(model)) then
-		return
-	end
-	local part = hit.part
-	local name = part.Name == "Skin" and part.Parent.Name or part.Name
-	local head = name == "Head"
+	local name = hit.part.Name
 	local limb = string.find(name, "Arm") or string.find(name, "Leg") or string.find(name, "Hand") or string.find(name, "Foot")
-	local damage = gun.Damage * hit.power * (head and 4 or limb and 0.55 or 1)
-	local cf = part.CFrame
-	local dead = humanoid.Health - damage <= 0
-	Effects:FireAllClients("body", model, math.min(1.6, gun.Push), part, cf:PointToObjectSpace(hit.position), cf:VectorToObjectSpace(hit.normal),
-		hit.exit and cf:PointToObjectSpace(hit.exit), hit.exitNormal and cf:VectorToObjectSpace(hit.exitNormal), direction, hit.power, dead, head)
-	if not dummy then
-		humanoid:TakeDamage(damage)
-		return
-	end
-	if dummy.dead then
-		part:ApplyImpulseAtPosition(direction * (7 * gun.Push * hit.power), hit.position)
-	elseif dead then
-		task.spawn(die, dummy, direction, head)
-	else
-		humanoid.Health = humanoid.Health - damage
-		dummy.bleeding = dummy.bleeding + (limb and 1.2 or 2.6)
-		dummy.last = direction
-	end
+	humanoid:TakeDamage(gun.Damage * hit.power * (name == "Head" and 4 or limb and 0.55 or 1))
 end
-
-for _, spot in ipairs(named("TestDummy")) do
-	spot.Transparency = 1
-	spot.CanCollide, spot.CanQuery, spot.CanTouch, spot.CastShadow, spot.Anchored = false, false, false, false, true
-	buildDummy(spot)
-end
-
-task.spawn(function() -- who is wounded and gets no help bleeds to death
-	while true do
-		task.wait(0.5)
-		if Settings.Blood == "Realistic" then
-			for _, dummy in pairs(dummies) do
-				if not dummy.dead and dummy.bleeding > 0 then
-					local left = dummy.humanoid.Health - dummy.bleeding * 0.5
-					if left <= 0 then
-						task.spawn(die, dummy, dummy.last, false)
-					else
-						dummy.humanoid.Health = left
-					end
-				end
-			end
-		end
-	end
-end)
 
 ------------------------------------------------------------------ shots
 local last = {}
@@ -587,7 +374,7 @@ Fire.OnServerEvent:Connect(function(player, origin, direction, name, covered)
 		elseif hit.kind == "door" then
 			hitDoor(hit, direction, gun)
 		elseif hit.kind == "body" then
-			hitBody(hit, direction, gun)
+			hitPlayer(hit, gun)
 		else
 			Effects:FireAllClients("static", player.UserId, hit, direction)
 		end

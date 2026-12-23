@@ -20,11 +20,9 @@ local Sounds = {
 	HitWood = 0,
 	HitMetal = 0,
 	HitDirt = 0,
-	HitBody = 0,
 	GlassCrack = 0,
 	GlassShatter = 0,
 	WoodBreak = 0,
-	BodyFall = 0,
 	CaseDrop = 0,
 }
 
@@ -67,8 +65,8 @@ return {
 			AimBlur = 0.4, -- 0 = off; how soft the gun gets while you look through the sight
 			StartSuppressed = true,
 
-			Damage = 34, -- body; the head counts four times, arms and legs a bit more than half
-			Push = 1, -- how hard a hit shoves doors and bodies
+			Damage = 34, -- against doors, and against other players if HurtPlayers is on
+			Push = 1, -- how hard a hit shoves doors
 
 			Recoil = 1, -- how hard the gun kicks in your hands. 1 = as in the preview, 0 = none, 2 = double
 			RecoilVariation = 0.14, -- 0 = every shot moves exactly the same
@@ -147,10 +145,7 @@ return {
 	DoorStrength = 1, -- 2 = doors take twice as many hits
 	Shards = 90, -- most pieces a pane breaks into
 
-	-- blood: leave this "Off". Roblox warned about the blood pictures, so they are no longer in FPS_Models.glb, see README
-	Blood = "Off",
 	HurtPlayers = false, -- true = the guns also hurt other players
-	RespawnDummies = 14, -- seconds until a dead dummy stands up again, 0 = never
 	RepairAfter = 60, -- seconds until broken glass and doors are whole again, 0 = never
 
 	-- true = use your own character's R6 arms (skin colour and shirt) instead of the sleeves and gloves

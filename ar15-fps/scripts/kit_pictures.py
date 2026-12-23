@@ -1,4 +1,4 @@
-"""Pictures with see-through edges: bullet holes, cracks, blood, red dot, lens, dust.  python kit_pictures.py out_dir [name,...]
+"""Pictures with see-through edges: bullet holes, cracks, red dot, lens, dust.  python kit_pictures.py out_dir [name,...]
 Every hole also gets a relief picture (<name>_n) so that light and shadow fall into it."""
 import sys, os, math, numpy as np, cv2
 S = 512
@@ -164,78 +164,6 @@ def glass(out, i):
     save(out, f'hole_glass{i}', rgb, fade(al)); save_n(out, f'hole_glass{i}', cv2.GaussianBlur((1 - .5 * al).astype(np.float32), (0, 0), 1), 14)
 
 
-def drops(rng, m, spots):
-    """soft round heights that melt into each other"""
-    f = np.zeros((S, S), np.float32); x, y = grid()
-    for cx, cy, r, ax, an in spots:
-        c, s = math.cos(an), math.sin(an); u, v = (x - cx) * c + (y - cy) * s, -(x - cx) * s + (y - cy) * c
-        f = np.maximum(f, 1 - np.hypot(u / (r * ax), v / r)) if m == 'max' else f + np.exp(-(np.hypot(u / (r * ax), v / r) * 1.35) ** 2)
-    return f
-
-
-BLOOD = np.array([.145, .0045, .0040])
-
-
-def blood(out, name, seed, kind):
-    """thick in the middle, dried and darker at the rim, thrown out in rays with small drops that fly on"""
-    rng = np.random.default_rng(seed); x, y = grid(); r, th = np.hypot(x, y), np.arctan2(y, x)
-    n = fbm(rng, base=6)
-    if kind == 'splat':
-        body = 1 - np.hypot(x - .03 * n, y + .03 * n) / (.30 + ring_noise(rng, th, 7, .035) + ring_noise(rng, th, 23, .028) + .09 * n)
-        sp = []
-        for _ in range(130):
-            q, d = rng.uniform(0, 2 * np.pi), .30 + .62 * rng.beta(1.3, 2.4); s = rng.uniform(.006, .040) ** 1.15 * (1.35 - d) * 1.5
-            sp.append((d * math.cos(q), d * math.sin(q), s, rng.uniform(1.2, 3.6), q))
-        f = np.maximum(body * 1.6, drops(rng, 'max', sp) * .9)
-    elif kind == 'spray':                                             # seen from the side of the shot: a cone of drops that grows thinner
-        sp = []
-        for _ in range(230):
-            d = rng.beta(1.2, 1.8) * 1.8; q = rng.normal(0, .26 + .10 * d)
-            px, py = -.92 + d * math.cos(q), d * math.sin(q); s = rng.uniform(.006, .038) * (1.15 - .42 * d)
-            sp.append((px, py, max(s, .005), rng.uniform(1.1, 3.4), q))
-        f = np.maximum(drops(rng, 'max', sp), (1 - np.hypot((x + .72) / .24, y / .15)) * 1.2 + .25 * n)
-    elif kind == 'drip':                                              # runs down the wall
-        f = np.full((S, S), -1.0, np.float32)
-        for cx, w, l in ((-.10, .040, 1.45), (.07, .050, 1.62), (.21, .028, .9), (-.25, .024, .70), (.0, .032, 1.15)):
-            cx = cx + rng.normal(0, .02); wob = .018 * np.sin(y * 9 + cx * 40) + .010 * np.sin(y * 23)
-            tail = step(y - (.86 - l), -.02, .05); ww = w * (1.0 - .35 * step(.9 - y, 0, l)) + .4 * w * np.exp(-((y - (.86 - l + .05)) / .05) ** 2)
-            f = np.maximum(f, np.where((y < .8) & (tail > 0), 1 - abs(x - cx - wob) / np.maximum(ww, 1e-3), -1))
-        f = np.maximum(f, 1.2 * (1 - np.hypot(x / (.34 + .06 * n), (y - .74) / .17)) + .3 * n)
-    elif kind == 'pool':
-        f = 2.4 * (1 - r / (.74 + ring_noise(rng, th, 7, .09) + ring_noise(rng, th, 15, .035) + .02 * n))
-    elif kind == 'wound':
-        f = 1.5 * (1 - r / (.40 + ring_noise(rng, th, 5, .09) + ring_noise(rng, th, 31, .035) + .16 * n))
-    elif kind == 'stain':                                              # soaks into cloth: no sharp rim
-        f = 1.1 * (1 - r / (.74 + ring_noise(rng, th, 5, .13) + .22 * n)) + .05 * fbm(rng, base=60, octaves=3)          # the threads draw it outwards
-    soft = .16 if kind == 'stain' else .035
-    a = step(f, 0, soft)
-    thick = np.clip(f, 0, 1) ** .6
-    k = (1.15 - .62 * thick + .10 * n)[..., None]                       # thin blood is brighter red, thick blood nearly black
-    rgb = BLOOD * k
-    if kind != 'stain':
-        rgb = rgb * (1 - .45 * np.exp(-(f / .10) ** 2) * (f > 0))[..., None]                         # dry rim
-    else:
-        rgb = rgb * .40 + .0035; a = a * (.80 + .16 * np.clip(f * 2, 0, 1))
-    if kind == 'wound':
-        R = .11 + ring_noise(rng, th, 9, .035, True); core = step(R - r, -.02, .03)
-        meat = step(.17 + ring_noise(rng, th, 11, .045, True) - r, -.02, .04)
-        rgb = rgb * (1 - meat[..., None]) + np.array([.095, .010, .009]) * (.6 + .5 * n[..., None]) * meat[..., None]
-        rgb = rgb * (1 - core[..., None]) + np.array([.012, .001, .001]) * core[..., None]
-        h = thick * .5; h = h - .6 * core + .25 * np.exp(-((r - .2) / .05) ** 2)
-    else:
-        h = np.minimum(thick, .8) + .03 * n * (kind == 'pool')
-    save(out, name, rgb, fade(a * (.97 if kind != 'splat' else .95)))
-    if kind != 'stain':
-        save_n(out, name, cv2.GaussianBlur(h.astype(np.float32), (0, 0), 2.0), 13)
-
-
-def mist(out):
-    """one soft cloud of fine drops, for the air"""
-    rng = np.random.default_rng(700); x, y = grid(256, 256); r = np.hypot(x, y); n = fbm(rng, 256, 256, 5, 5)
-    a = step(.95 - r + .55 * n, 0, .95) * .8; fine = (fbm(rng, 256, 256, 70, 2) > .62) * step(.9 - r, 0, .3)
-    save(out, 'blood_mist', np.array([.20, .008, .007]) * (1 + .3 * n[..., None]), np.clip(a * .75 + fine * .8, 0, 1) * step(1 - r, .02, .25))
-
-
 def dust(out):
     rng = np.random.default_rng(710); x, y = grid(256, 256); r = np.hypot(x, y); n = fbm(rng, 256, 256, 4, 6)
     a = step(.92 - r + .60 * n, .0, 1.0) * step(1 - r, .02, .35)
@@ -244,11 +172,10 @@ def dust(out):
 
 
 def dot(out):
-    """the red dot as the camera sees it: burnt-out core, red halo, a short sparkle"""
+    """the dot of the sight as the camera sees it: burnt-out core, halo, a short sparkle. The picture is white, the game gives it its colour (DotColor)"""
     x, y = grid(256, 256); r = np.hypot(x, y); core = step(.150 - r, -.03, .03); halo = np.exp(-(r / .20) ** 1.35)
     star = (np.exp(-(abs(x) / .018)) * np.exp(-(abs(y) / .28)) + np.exp(-(abs(y) / .018)) * np.exp(-(abs(x) / .28))) * .30
-    rgb = np.array([1, .055, .035]) * np.ones((256, 256, 1)); hot = step(.105 - r, -.05, .05)[..., None]
-    rgb = rgb * (1 - hot * .75) + np.array([1, .58, .50]) * hot * .75
+    rgb = np.ones((256, 256, 3)) * (.80 + .20 * step(.105 - r, -.05, .05)[..., None])
     save(out, 'dot', rgb, np.clip(core + .62 * halo + star, 0, 1) * step(1 - r, 0, .2), linear=False)
 
 
@@ -275,8 +202,7 @@ def screen(out):
 
 
 ALL = {**{f'hole_concrete{i}': (concrete, i) for i in (1, 2, 3)}, **{f'hole_wood{i}': (woodhole, i) for i in (1, 2, 3)}, **{f'exit_wood{i}': (woodhole, i, True) for i in (1, 2)}, 'hole_metal1': (metal,), **{f'hole_glass{i}': (glass, i) for i in (1, 2)},
-       **{f'blood_splat{i}': (blood, f'blood_splat{i}', 600 + i, 'splat') for i in (1, 2, 3)}, **{f'blood_spray{i}': (blood, f'blood_spray{i}', 610 + i, 'spray') for i in (1, 2)}, 'blood_drip1': (blood, 'blood_drip1', 621, 'drip'), 'blood_pool1': (blood, 'blood_pool1', 631, 'pool'),
-       **{f'wound{i}': (blood, f'wound{i}', 640 + i, 'wound') for i in (1, 2)}, 'blood_stain1': (blood, 'blood_stain1', 651, 'stain'), 'blood_mist': (mist,), 'dust': (dust,), 'dot': (dot,), 'lens': (lens,), 'screen': (screen,)}
+       'dust': (dust,), 'dot': (dot,), 'lens': (lens,), 'screen': (screen,)}
 
 if __name__ == '__main__':
     out = sys.argv[1]; os.makedirs(out, exist_ok=True)
