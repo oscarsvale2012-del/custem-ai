@@ -2,8 +2,8 @@
 import bpy, sys, os, math, numpy as np, cv2
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Vector as V, Matrix as Mx
-import bake as B
-JET, SK, BK, OUT = [os.path.abspath(p) for p in sys.argv[1:5]]; TMP = BK + '/final'; os.makedirs(TMP, exist_ok=True); TEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'textures'); PNG = [cv2.IMWRITE_PNG_COMPRESSION, 7]
+import bake as B, r6 as R6
+JET, SK, BK, OUT = [os.path.abspath(p) for p in sys.argv[1:5]]; TMP = BK + '/final'; os.makedirs(TMP, exist_ok=True); TEX = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'textures'); PNG = [cv2.IMWRITE_PNG_COMPRESSION, 7]; JPG = [cv2.IMWRITE_JPEG_QUALITY, 93, cv2.IMWRITE_JPEG_SAMPLING_FACTOR, 0x111111, cv2.IMWRITE_JPEG_OPTIMIZE, 1]
 rd = lambda p, f=cv2.IMREAD_COLOR: cv2.imread(p, f)
 
 
@@ -12,6 +12,7 @@ def setuv(o, uv): o.data.uv_layers.active.data.foreach_set('uv', uv.ravel()); o.
 def shift(o, x, y, w, h): setuv(o, arr(o) * [w, h] + [x, y])
 def tidy(o):
     while len(o.data.uv_layers) > 1: o.data.uv_layers.remove(next(l for l in o.data.uv_layers if not l.active))
+    if not o.data.uv_layers: o.data.uv_layers.new(name='UVMap')                          # glass has no picture
     o.data.uv_layers[0].name = 'UVMap'; [o.data.color_attributes.remove(c) for c in list(o.data.color_attributes)]; o.data.name = o.name
 
 
@@ -63,12 +64,12 @@ def sheet(name, W, H, items, metal=.34):
     for s, x, y, w, h, (a, b, c, d) in items:
         c_ = rd(f'{SK}/{s}_c.png'); hh, ww = c_.shape[:2]; q = lambda i: i[int(c * hh):int(d * hh), int(a * ww):int(b * ww)]; n, m = relief(q(rd(f'{SK}/{s}_h.png', 0)), q(rd(f'{SK}/{s}_r.png', 0)), 2.0, metal=metal); z = lambda i: cv2.resize(i, (w, h), interpolation=cv2.INTER_AREA); n = z(n); C[y:y + h, x:x + w] = z(q(c_)); N[y:y + h, x:x + w] = n / np.linalg.norm(n, axis=2, keepdims=True); M[y:y + h, x:x + w] = z(m)
     save(name, C, N, M)
-def save(name, C, N, M): cv2.imwrite(f'{TMP}/{name}_c.png', C, PNG); cv2.imwrite(f'{TMP}/{name}_n.png', ((N * .5 + .5)[..., ::-1] * 255 + .5).clip(0, 255).astype(np.uint8), PNG); cv2.imwrite(f'{TMP}/{name}_m.png', (M[..., ::-1] * 255 + .5).clip(0, 255).astype(np.uint8), PNG)
+def save(name, C, N, M): cv2.imwrite(f'{TMP}/{name}_c.jpg', C, JPG); cv2.imwrite(f'{TMP}/{name}_n.jpg', ((N * .5 + .5)[..., ::-1] * 255 + .5).clip(0, 255).astype(np.uint8), JPG); cv2.imwrite(f'{TMP}/{name}_m.jpg', (M[..., ::-1] * 255 + .5).clip(0, 255).astype(np.uint8), JPG)
 
 
 def material(name, pic=None, col=(1, 1, 1, 1), rough=.5, metal=0., emit=False, alpha=None):
     m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; N, L = t.nodes, t.links; b = N['Principled BSDF']; b.inputs['Base Color'].default_value = col; b.inputs['Roughness'].default_value = rough; b.inputs['Metallic'].default_value = metal
-    def im(k, data): i = N.new('ShaderNodeTexImage'); i.image = bpy.data.images.load(f'{TMP}/{pic}_{k}.png'); i.image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'; return i
+    def im(k, data): i = N.new('ShaderNodeTexImage'); i.image = bpy.data.images.load(f'{TMP}/{pic}_{k}.' + ('png' if alpha == 'pic' else 'jpg')); i.image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'; return i
     if pic:
         c = im('c', 0); L.new(c.outputs[0], b.inputs['Base Color'])
         if emit: L.new(c.outputs[0], b.inputs['Emission Color']); b.inputs['Emission Strength'].default_value = 1.
@@ -80,7 +81,7 @@ def material(name, pic=None, col=(1, 1, 1, 1), rough=.5, metal=0., emit=False, a
 
 def give(o, m): o.data.materials.clear(); o.data.materials.append(m); o.data.polygons.foreach_set('material_index', np.zeros(len(o.data.polygons), np.int32)); return o
 def baked(n):
-    with bpy.data.libraries.load(f'{BK}/{n}.blend') as (a, b): b.objects = [n]
+    with bpy.data.libraries.load(f'{BK}/{n}.blend') as (a, b): b.objects = [next(q for q in a.objects if q.split('.')[0] == n)]
     o = b.objects[0]; bpy.context.scene.collection.objects.link(o); o.fake_user_clear() if hasattr(o, 'fake_user_clear') else None; o.use_fake_user = False; o.data.use_fake_user = False; o.parent = None; tidy(o); [setattr(o, 'visible_' + q, True) for q in ('camera', 'diffuse', 'glossy', 'transmission', 'volume_scatter', 'shadow')]; return o
 def atlas(name, size, items):
     """baked parts that share one picture. items: (part, x, y, size) in pixels from the top left"""
@@ -88,12 +89,22 @@ def atlas(name, size, items):
     for n, x, y, s in items:
         for k in 'cnm': P[k][y:y + s, x:x + s] = cv2.resize(rd(f'{BK}/{n}_{k}.png'), (s, s), interpolation=cv2.INTER_AREA)
         R[n] = baked(n); shift(R[n], x / size, 1 - (y + s) / size, s / size, s / size)
-    for k in 'cnm': cv2.imwrite(f'{TMP}/{name}_{k}.png', P[k], PNG)
+    for k in 'cnm': cv2.imwrite(f'{TMP}/{name}_{k}.jpg', P[k], JPG)
     m = material(name, name); [give(o, m) for o in R.values()]; return R
 
 
+def pilot(old):
+    """the R6 pilot: one block per limb with the painted suit, and the helmet parts in plain colours"""
+    P = [o for o in bpy.data.collections['Pilot'].objects if o in old and o.type == 'MESH']; suit = material('Suit', 'Suit') if [cv2.imwrite(f'{TMP}/Suit_{k}.jpg', rd(f'{TEX}/suit/Suit_{k}.png'), JPG) for k in 'cnm'] else None; R = []
+    for n in ('Torso', 'LeftArm', 'RightArm', 'LeftLeg', 'RightLeg'): R.append(give(grab(['R6_' + n], 'Pilot_' + n, 3000), suit))
+    look = {'Pilot_Head': (lambda m: m.startswith('Skin'), (.58, .36, .24, 1), .55, 0), 'Pilot_Helmet': (lambda m: m.startswith('helmet'), (.27, .29, .30, 1), .35, .05), 'Pilot_Visor': (lambda m: m.startswith('visor'), (.006, .006, .008, 1), .06, .3), 'Pilot_Mask': (lambda m: m.startswith(('rubbermask', 'strap')), (.015, .016, .017, 1), .55, 0)}
+    for n, (f, c, ro, me) in look.items():
+        q = [o.name for o in P if any(s.material and f(s.material.name) for s in o.material_slots)]; assert q, n; R.append(give(grab(q, n, 3500), material(n, None, c, ro, me)))
+    return R
+
+
 def main():
-    bpy.ops.wm.open_mainfile(filepath=JET); D = bpy.data
+    import logging; logging.disable(logging.INFO); bpy.ops.wm.open_mainfile(filepath=JET); D = bpy.data
     for c in D.collections: c.hide_render = c.hide_viewport = False
     def walk(l): l.exclude = l.hide_viewport = False; [walk(q) for q in l.children]
     walk(bpy.context.view_layer.layer_collection); [(setattr(o, 'hide_viewport', False), o.hide_set(False)) for o in D.objects]; bpy.context.view_layer.update(); jet = [o for o in D.collections['Jet'].objects]; old = list(D.objects); spots = {o.name: o.matrix_world.copy() for o in D.objects if o.type == 'EMPTY' and o.name.split('_')[0] in ('AIM120', 'AIM9X', 'LAUNCHER', 'JDAM', 'PYLON', 'TANK', 'POD')}; h = D.objects['gun_hatch']; hinge = V(h['hinge0']), V(h['hinge1']); muz = V(h['muzzle']); pick = lambda *k: [o.name for o in jet if o.name.split('.')[0] in k]; one = lambda *k: list(k); new = []
@@ -102,14 +113,14 @@ def main():
     for s in 'lr':
         o = grab([f'body_{s}'], f'Body_{s}', 17000)
         if s == 'l': cut_uv(o, hole)
-        for q, k, x in zip(split_x(o, U), ('Front', 'Back'), ((0, U), (U, 1))): q.name = f'Body_{k}{s.upper()}'; tidy(q); sheet(q.name, 2048, 1424, [(f'body_{s}', 0, 0, 2048, 1424, (*x, 0, 1))]); new.append(give(q, material(q.name, q.name)))
+        for q, k, x in zip(split_x(o, U), ('Front', 'Back') if s == 'l' else ('Back', 'Front'), ((0, U), (U, 1))): q.name = f'Body_{k}{s.upper()}'; tidy(q); sheet(q.name, 2048, 1424, [(f'body_{s}', 0, 0, 2048, 1424, (*x, 0, 1))]); new.append(give(q, material(q.name, q.name)))
     x0, y0 = hole.min(0) - .004; x1, y1 = hole.max(0) + .004; y1 += .004; o = grab(['gun_hatch'], 'Gun_Hatch', 900); cut_uv(o, hole, True); a = arr(o); setuv(o, (a - [x0, y0]) / [x1 - x0, y1 - y0]); sheet('Gun_Hatch', 512, 192, [('body_l', 0, 0, 512, 192, (x0, x1, 1 - y1, 1 - y0))]); mid = (hinge[0] + hinge[1]) / 2; o.data.transform(Mx.Translation(-mid)); o.location = mid; B.pick([o]); m = o.modifiers.new('s', 'SOLIDIFY'); m.thickness = .004; m.offset = -1; bpy.ops.object.modifier_apply(modifier='s'); tidy(o); new.append(give(o, material('Gun_Hatch', 'Gun_Hatch')))
     f = (0, 1, 0, 1); sheet('Skin_WingsTop', 2048, 2048, [('wing_tl', 0, 0, 2048, 1024, f), ('wing_tr', 0, 1024, 2048, 1024, f)]); sheet('Skin_WingsBottom', 2048, 2048, [('wing_bl', 0, 0, 2048, 1024, f), ('wing_br', 0, 1024, 2048, 1024, f)]); sheet('Skin_Tail', 2048, 2048, [('fin_l', 0, 0, 2048, 1024, f), ('fin_r', 0, 1024, 2048, 1024, f)]); sheet('Skin_Intake', 2048, 2048, [('duct', 0, 0, 2048, 1088, f), ('stab', 0, 1088, 1280, 960, f), ('vent', 1280, 1088, 768, 288, f)]); M = {n: material(n, n) for n in ('Skin_WingsTop', 'Skin_WingsBottom', 'Skin_Tail', 'Skin_Intake')}
     def put(names, name, n, mat, x, y, w, h, H=2048): o = grab(names, name, n); shift(o, x / 2048, 1 - (y + h) / H, w / 2048, h / H); new.append(give(o, M[mat]))
     put(['wing_tl'], 'Wing_TopL', 2200, 'Skin_WingsTop', 0, 0, 2048, 1024); put(['wing_tr'], 'Wing_TopR', 2200, 'Skin_WingsTop', 0, 1024, 2048, 1024); put(['wing_bl'], 'Wing_BottomL', 2200, 'Skin_WingsBottom', 0, 0, 2048, 1024); put(['wing_br'], 'Wing_BottomR', 2200, 'Skin_WingsBottom', 0, 1024, 2048, 1024); put(['fin_l'], 'Tail_FinL', 1500, 'Skin_Tail', 0, 0, 2048, 1024); put(['fin_r'], 'Tail_FinR', 1500, 'Skin_Tail', 0, 1024, 2048, 1024); put(['duct'], 'Intake', 7500, 'Skin_Intake', 0, 0, 2048, 1088)
     [put([n], 'Tail_Stab' + s, 1600, 'Skin_Intake', 0, 1088, 1280, 960) for n, s in (('stab', 'R'), ('stab.001', 'L')) if n in D.objects]; put(pick('ventral'), 'Tail_Ventral', 1000, 'Skin_Intake', 1280, 1088, 768, 288)
     # ---- glass
-    g = grab(pick('canopy', 'canopy_aft'), 'Glass_Canopy', 4200); new.append(give(g, material('Glass_Canopy', None, (.20, .17, .11, 1), .03, 0, alpha=.28))); hg = [o.name for o in old if o.type == 'MESH' and B.mats(o) & {'hudglass', 'lensgreen'}]
+    g = grab(pick('canopy', 'canopy_aft'), 'Glass_Canopy', 4200); new.append(give(g, material('Glass_Canopy', None, (.42, .40, .33, 1), .03, 0, alpha=.12))); hg = [o.name for o in old if o.type == 'MESH' and B.mats(o) & {'hudglass', 'lensgreen'}]
     if hg: new.append(give(grab(hg, 'Glass_HUD', 2500), material('Glass_HUD', None, (.35, .55, .45, 1), .03, 0, alpha=.10)))
     # ---- lit screens, one picture for all
     S = [o for o in D.collections['Cockpit'].objects if o in old and B.lit(o)]; hud = [o for o in S if 'hud' in B.mats(o)]; S = [o for o in S if o not in hud]; tex = {}
@@ -121,15 +132,20 @@ def main():
         i = cv2.resize(I[q], (int(w) - 4, int(h_) - 4), interpolation=cv2.INTER_AREA); i = cv2.copyMakeBorder(i, 2, 2, 2, 2, cv2.BORDER_REPLICATE); i = cv2.rotate(i, cv2.ROTATE_90_CLOCKWISE) if turn else i; a_, b_ = i.shape[:2]; C[y:y + a_, x:x + b_] = i
         for o in tex[q]:
             e = grab([o.name], 's', 10 ** 6); u = arr(e); u = np.c_[(u[:, 0] * (w - 4) + 2), ((1 - u[:, 1]) * (h_ - 4) + 2)]; u = np.c_[h_ - u[:, 1], u[:, 0]] if turn else u; setuv(e, np.c_[(x + u[:, 0]) / 2048, 1 - (y + u[:, 1]) / 2048]); P.append(e)
-    cv2.imwrite(f'{TMP}/Screens_c.png', C, PNG); B.pick(P); bpy.ops.object.join(); o = P[0]; o.name = 'Cockpit_Screens'; tidy(o); new.append(give(o, material('Screens', 'Screens', rough=.35, emit=True)))
+    cv2.imwrite(f'{TMP}/Screens_c.jpg', C, JPG); B.pick(P); bpy.ops.object.join(); o = P[0]; o.name = 'Cockpit_Screens'; tidy(o); new.append(give(o, material('Screens', 'Screens', rough=.35, emit=True)))
     if hud: cv2.imwrite(f'{TMP}/HUD_c.png', cv2.resize(rd(TEX + '/hud.png', -1), (1024, 1024), interpolation=cv2.INTER_AREA), PNG); new.append(give(grab([o.name for o in hud], 'HUD_Symbols', 10 ** 6), material('HUD', 'HUD', emit=True, alpha='pic')))
     # ---- baked parts
-    for n in ('Cockpit_FrontLeft', 'Cockpit_FrontMiddle', 'Cockpit_FrontRight', 'Cockpit_SideLeft', 'Cockpit_SideRight', 'Cockpit_Tub', 'Jet_Parts', 'Pilot'): new.append(atlas(n, 2048, [(n, 0, 0, 2048)])[n])
+    for n in ('Cockpit_FrontLeft', 'Cockpit_FrontMiddle', 'Cockpit_FrontRight', 'Cockpit_SideLeft', 'Cockpit_SideRight', 'Cockpit_Tub', 'Jet_Parts'): new.append(atlas(n, 2048, [(n, 0, 0, 2048)])[n])
+    new += pilot(old)
     W1 = atlas('Weapons', 2048, [('AIM120', 0, 0, 1024), ('AIM9X', 1024, 0, 1024), ('JDAM', 0, 1024, 1024), ('TANK', 1024, 1024, 1024)]); W2 = atlas('Gear', 2048, [('Jet_Nozzle', 0, 0, 1024), ('Gun_Barrels', 1024, 0, 1024), ('POD', 0, 1024, 1024), ('PYLON', 1024, 1024, 512), ('LAUNCHER', 1536, 1024, 512), ('Gun_Tray', 1024, 1536, 512)]); new += [W2['Jet_Nozzle'], W2['Gun_Tray']]; gb = W2['Gun_Barrels']; ax = D.objects['gun_spin'].matrix_world.translation.copy(); gb.data.transform(Mx.Translation(-ax)); gb.location = ax; new.append(gb)
-    for n, mw in spots.items(): u = {**W1, **W2}[n.split('_')[0]]; q = bpy.data.objects.new(n, u.data); bpy.context.scene.collection.objects.link(q); q.matrix_world = mw; new.append(q)
-    [D.objects.remove(o) for o in list(D.objects) if o not in new]; root = D.objects.new('F16', None); bpy.context.scene.collection.objects.link(root); tot = 0; bad = 0
+    for n, mw in spots.items(): u = {**W1, **W2}[n.split('_')[0]]; q = bpy.data.objects.new(n, u.data.copy()); q.data.transform(mw.to_3x3().to_4x4()); bpy.context.scene.collection.objects.link(q); q.matrix_world = Mx.Translation(mw.translation); new.append(q)                       # every part stands straight, the turn is in the mesh
+    [D.objects.remove(o) for o in list(D.objects) if o not in new]; [setattr(o, 'name', o.name.split('.')[0]) for o in new]; root = D.objects.new('F16', None); bpy.context.scene.collection.objects.link(root); tot = 0; bad = 0
     for o in new: mw = o.matrix_world.copy(); o.parent = root; o.matrix_world = mw; n = B.tris(o); tot += n; bad += n >= 20000; o.hide_render = False; print(f'{o.name:22s} {n:6d} triangles  {o.material_slots[0].material.name}')
     print('parts', len(new), 'triangles', tot, 'too big', bad); print('gun: axis', [round(x, 3) for x in ax], 'muzzle', [round(x, 3) for x in muz], 'hatch hinge', [[round(x, 3) for x in q] for q in hinge]); assert not bad
+    # where every part belongs, in studs seen from the pilot's eye: the game script uses it to fit the imported jet to the seat
+    L = ['-- made by scripts/export_game.py: the middle and the size of every part, in studs, seen from the eye of the pilot', 'return {']
+    for o in new: q = np.array([(o.matrix_world @ v.co)[:] for v in o.data.vertices]) - R6.EYE; q = np.c_[q[:, 0], q[:, 2], -q[:, 1]] * R6.K; a, b = q.min(0), q.max(0); L.append(f"\t{o.name} = {{ center = Vector3.new({', '.join('%.4f' % x for x in (a + b) / 2)}), size = Vector3.new({', '.join('%.4f' % x for x in b - a)}) }},")
+    open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../roblox/src/Parts.lua'), 'w').write('\n'.join(L + ['}']) + '\n')
     B.pick(new + [root]); bpy.ops.export_scene.gltf(filepath=OUT, use_selection=True, export_apply=True, export_tangents=False, export_image_format='AUTO', export_animations=False, export_yup=True, export_cameras=False, export_lights=False); print('file', round(os.path.getsize(OUT) / 1e6, 1), 'MB')
 
 
