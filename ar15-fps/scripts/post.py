@@ -19,23 +19,36 @@ def lens(h, w, k=.10, chroma=.0016):
     return _map[(h, w)]
 
 
+_grain = {}
+
+
+def grain(h, w, s, rng):
+    """film grain: a few big sheets made once, then a random piece of one for every frame"""
+    if (h, w) not in _grain:
+        H, W = h + 256, w + 256
+        _grain[(h, w)] = [(cv2.GaussianBlur(rng.standard_normal((H, W), np.float32), (0, 0), .7 * s), cv2.resize(rng.standard_normal((H // 3, W // 3, 3), np.float32), (W, H))) for _ in range(3)]
+    n, c = _grain[(h, w)][rng.integers(3)]
+    y, x, v, u = rng.integers(0, 256, 4)
+    return n[y:y + h, x:x + w], c[v:v + h, u:u + w]
+
+
 def finish(img, t, rng, hud=True):
     """img: float32 bgr 0..1"""
     h, w = img.shape[:2]
     maps, vig = lens(h, w)
-    a = np.dstack([cv2.remap(img[..., c], *maps[c], cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT) for c in range(3)])
+    a = np.dstack([cv2.remap(img[..., c], *maps[c], cv2.INTER_LINEAR if w > img.shape[1] else cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT) for c in range(3)])
     a = np.clip(a, 0, 1)
     hot = np.clip(a - .74, 0, 1) / .26
     s = w / 1280
-    a += .16 * cv2.GaussianBlur(hot, (0, 0), 7 * s) + .13 * cv2.GaussianBlur(hot, (0, 0), 34 * s)
+    low = cv2.resize(hot, (w // 4, h // 4), interpolation=cv2.INTER_AREA)                     # wide glows need no detail
+    a += cv2.resize(.16 * cv2.GaussianBlur(low, (0, 0), 7 * s / 4) + .13 * cv2.GaussianBlur(low, (0, 0), 34 * s / 4), (w, h), interpolation=cv2.INTER_LINEAR)
     a = a + .35 * (a - cv2.GaussianBlur(a, (0, 0), 1.3 * s))       # in-camera sharpening
     a *= vig
     g = a @ np.array([.11, .59, .30], np.float32)
     a = g[..., None] + (a - g[..., None]) * .88
     a = a * np.array([.985, 1.012, .992], np.float32) + np.array([.012, .009, .006], np.float32) * (1 - a)
     a = np.clip(a, 0, 1)
-    n = cv2.GaussianBlur(rng.normal(0, 1, (h, w, 1)).astype(np.float32), (0, 0), .7 * s)
-    c = cv2.resize(rng.normal(0, 1, (h // 3, w // 3, 3)).astype(np.float32), (w, h))
+    n, c = grain(h, w, s, rng)
     a = a + (n[..., None] * .026 + c * .007) * (1.15 - .8 * g[..., None])
     a = (np.clip(a, 0, 1) * 255).astype(np.uint8)
     if hud:
