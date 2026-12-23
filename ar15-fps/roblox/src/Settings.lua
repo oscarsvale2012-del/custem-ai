@@ -1,11 +1,44 @@
 -- Everything you may want to change is in here.
+
+-- YOUR SOUNDS. Only the number of the sound; 0 = no sound.
+-- The files must be your own, or allowed for your game (Creator Dashboard > the sound > Permissions).
+local Sounds = {
+	FoldingGrip = 81825247415045,
+	Shot = 136180792124884, -- without the suppressor
+	ShotSuppressed = 136180792124884, -- with the suppressor: made quieter and duller by the script
+	PullOut = 136180792124884, -- both guns. ATTENTION: this is the same number as the shot
+	Reload = 6808988331, -- both guns, starts with the reload
+	Bolt = 6808988331, -- pulling the charging handle or the slide. The same number as the reload
+	AimIn = 117859315924080,
+	AimOut = 131579078619787,
+
+	-- not sent yet. Ready-made files are in the folder "sounds/World": upload them and put the numbers here
+	SuppressorTurn = 0,
+	SuppressorOff = 0,
+	SuppressorOn = 0,
+	HitConcrete = 0,
+	HitWood = 0,
+	HitMetal = 0,
+	HitDirt = 0,
+	HitBody = 0,
+	GlassCrack = 0,
+	GlassShatter = 0,
+	WoodBreak = 0,
+	BodyFall = 0,
+	CaseDrop = 0,
+}
+
 return {
+	Sounds = Sounds,
+
 	-- keys (each gun has its own key further down; pressing the key of the gun you hold puts it away)
 	AimKey = Enum.UserInputType.MouseButton2,
 	FireKey = Enum.UserInputType.MouseButton1,
 	ReloadKey = Enum.KeyCode.R,
+	SuppressorKey = Enum.KeyCode.T, -- takes the suppressor off and puts it back on
 	SprintKey = Enum.KeyCode.LeftShift,
 	WalkKey = Enum.KeyCode.LeftControl, -- hold to walk slowly
+	ShowKeys = true, -- a small list of the keys for the first seconds
 
 	-- movement speed of the character (studs per second)
 	WalkSpeed = 8,
@@ -28,6 +61,10 @@ return {
 			ReloadSpeed = 1,
 			AimFov = 34,
 			AimBlur = 0.4, -- 0 = off; how soft the gun gets while you look through the sight
+			StartSuppressed = true,
+
+			Damage = 34, -- body; the head counts four times, arms and legs a bit more than half
+			Push = 1, -- how hard a hit shoves doors and bodies
 
 			Recoil = 1, -- how hard the gun kicks in your hands. 1 = as in the preview, 0 = none, 2 = double
 			RecoilVariation = 0.14, -- 0 = every shot moves exactly the same
@@ -36,20 +73,8 @@ return {
 			ViewReturn = 0.8, -- how much of that comes back down by itself. 1 = all of it
 
 			Flash = 5, -- light at the muzzle
-			Sounds = { -- paste sound ids here after uploading the files from "sounds/AR15", for example "rbxassetid://123"
-				shot = "",
-				mag_release = "",
-				mag_out = "",
-				mag_touch = "",
-				mag_seat = "",
-				slap = "",
-				charge_back = "",
-				bolt_release = "",
-				cloth = "",
-				grip_snap = "",
-				grab = "",
-				shoulder = "",
-			},
+			ShotVolume = 1.6, -- without the suppressor, inside. Outside it gets louder, see Loudness
+			SuppressedVolume = 0.55,
 		},
 		Deagle = {
 			Key = Enum.KeyCode.Two,
@@ -61,6 +86,9 @@ return {
 			AimFov = 34,
 			AimBlur = 0,
 
+			Damage = 70,
+			Push = 2.4,
+
 			Recoil = 1,
 			RecoilVariation = 0.12,
 			ViewKick = 1.25,
@@ -68,26 +96,18 @@ return {
 			ViewReturn = 0.8,
 
 			Flash = 14,
-			Sounds = { -- from "sounds/Deagle"
-				shot = "",
-				mag_release = "",
-				mag_out = "",
-				mag_touch = "",
-				mag_seat = "",
-				slide_back = "",
-				slide_forward = "",
-				cloth = "",
-				grab = "",
-				shoulder = "",
-			},
+			ShotVolume = 2,
+			ShotSpeed = 0.88, -- a little deeper than the rifle
 		},
 	},
 
-	-- red dot of the rifle
+	-- red dot sight of the rifle
 	DotColor = Color3.fromRGB(255, 24, 18),
-	DotSize = 0.011, -- studs on the glass
-	GlassColor = Color3.fromRGB(150, 205, 190),
-	GlassTransparency = 0.8,
+	DotSize = 0.011, -- studs on the glass while aiming
+	DotGlow = 1, -- 0 = only the point
+	GlassColor = Color3.fromRGB(26, 28, 30), -- clear glass, a little dark
+	GlassTransparency = 0.94,
+	GlassDark = 1, -- how dark the glass and its rim look: 0 = perfectly clear
 
 	-- feel
 	ShakeAmount = 1, -- camera shake from the animations, 0 = off
@@ -99,14 +119,35 @@ return {
 	MuzzleEffects = true,
 	EjectCases = true,
 	ScreenFlash = 1, -- how much the camera is dazzled by a shot, 0 = off
-	EffectPictures = { -- upload the three pictures flash_front, flash_side and smoke from "textures/Effects" and paste their ids here, for example "rbxassetid://123".
-		flash_front = "", -- as long as these are empty, the simple flame and smoke that come with Roblox are used
-		flash_side = "",
-		smoke = "",
-	},
 
-	-- bodycam look: colour, dark corners and the REC text
+	-- bodycam look: colour, dark corners, film grain and the text
 	Bodycam = true,
+	BodycamText = "BODYCAM  UNIT 07",
+	BodycamStart = "14:07:31", -- the clock on the screen starts here
+	Grain = 1, -- 0 = off
+
+	-- light and colour of the whole game. Set Lighting to false if you want to keep your own light
+	Lighting = true,
+	SunDirection = Vector3.new(-0.80, 0.50, 0.34), -- where the sun stands, seen from the ground: low, on the window side
+	Exposure = { Inside = 0.12, Outside = -0.35 }, -- the camera adapts when you walk in or out. Higher = brighter
+	SunBeams = true, -- light hanging in the dust behind the windows
+
+	-- sound: measured all the time by feeling for walls and a roof around you
+	Echo = 1, -- echo and reverb inside, 0 = off
+	Loudness = { Inside = 1, Outside = 1.9 }, -- shots in the open are much louder
+
+	-- bullets against the world
+	Range = 1500, -- studs
+	MaxHoles = 150, -- the oldest holes disappear first
+	GlassHits = 3, -- so many rifle hits until a whole pane comes down; the Deagle counts double
+	DoorStrength = 1, -- 2 = doors take twice as many hits
+	Shards = 90, -- most pieces a pane breaks into
+
+	-- blood: "Realistic", "Light" or "Off". Roblox rates a game with a lot of realistic blood 18+ only, see README
+	Blood = "Realistic",
+	HurtPlayers = false, -- true = the guns also hurt other players
+	RespawnDummies = 14, -- seconds until a dead dummy stands up again, 0 = never
+	RepairAfter = 60, -- seconds until broken glass and doors are whole again, 0 = never
 
 	-- true = use your own character's R6 arms (skin colour and shirt) instead of the sleeves and gloves
 	UseMyArms = false,

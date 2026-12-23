@@ -72,9 +72,40 @@ def magnum():
 PISTOL = dict(SOUNDS, shot=magnum,
               slide_back=lambda: mixd(.4, (0, .45, noise(.2, 900, 6000, .05, .05)), (.10, .8, clack(1.1, .02)), (.10, .3, ring(.2, M3, .03))),
               slide_forward=lambda: mixd(.5, (0, 1.0, clack(1.3, .03)), (0, .5, noise(.2, 110, 650, dec=.03)), (.003, .35, ring(.3, M3, .045))))
+
+
+def grains(d, n, lo, hi, dec, spread, f=None):
+    """many small pieces falling: n short clicks (or tones) spread over time, fewer and softer towards the end"""
+    out = np.zeros(int(d * SR))
+    for t in np.sort(rng.exponential(spread, n)):
+        x = noise(.06, lo, hi, .0002, dec * rng.uniform(.5, 1.5)) if f is None else ring(.25, [(q * rng.uniform(.75, 1.35), w, k) for q, w, k in f], dec * rng.uniform(.4, 1.6))
+        i = int(t * SR); m = min(len(x), len(out) - i)
+        if m > 0: out[i:i + m] += x[:m] * rng.uniform(.15, 1) * np.exp(-t / d * 1.6)
+    return out
+
+
+PANE = [(3150, 1, 1), (4870, .8, .8), (7230, .7, .6), (10400, .5, .5), (13100, .3, .4)]
+TUBE = [(610, .8, 1.2), (1480, 1, 1), (2890, .6, .8), (4650, .4, .6)]                          # hollow suppressor
+# what a bullet does to the things around you, and the suppressor
+THINGS = {
+    'HitConcrete': lambda: mixd(1.0, (0, 1.2, noise(.2, 500, 9000, .0002, .012)), (0, .8, noise(.25, 90, 600, .0006, .03)), (.03, .5, grains(.9, 40, 1200, 8000, .006, .16))),
+    'HitWood': lambda: mixd(.6, (0, 1.0, noise(.2, 260, 1700, .0003, .018)), (0, .7, ring(.3, [(310, 1, 1), (540, .7, .8), (880, .4, .6)], .03)), (.004, .6, noise(.2, 1800, 7500, .0003, .009)), (.02, .25, grains(.5, 14, 1500, 6000, .005, .08))),
+    'HitMetal': lambda: mixd(1.2, (0, .8, noise(.1, 1500, 9500, .0002, .006)), (0, 1.0, ring(1.1, [(720, .6, 1.2), (1730, 1, 1), (2910, .8, .8), (4480, .5, .6), (6900, .3, .4)], .16))),
+    'HitDirt': lambda: mixd(.6, (0, 1.0, noise(.3, 60, 520, .001, .035)), (.004, .5, noise(.4, 700, 4500, .004, .06)), (.05, .2, grains(.5, 18, 800, 4500, .007, .12))),
+    'HitBody': lambda: mixd(.5, (0, 1.1, noise(.3, 60, 420, .001, .030)), (0, .7, noise(.2, 500, 2600, .0008, .014)), (.012, .35, noise(.3, 900, 4200, .008, .04))),
+    'GlassCrack': lambda: mixd(.9, (0, 1.0, noise(.1, 2500, 14000, .0002, .008)), (0, .6, ring(.5, PANE, .05)), (.012, .5, grains(.8, 22, 3000, 14000, .004, .10)), (.02, .3, grains(.8, 10, 0, 0, .02, .16, PANE))),
+    'GlassShatter': lambda: mixd(2.4, (0, 1.3, noise(.4, 1800, 14000, .0003, .05)), (0, .6, noise(.3, 200, 1400, .0008, .03)), (0, .7, ring(.6, PANE, .06)), (.03, .9, grains(1.0, 60, 0, 0, .03, .18, PANE)), (.42, 1.0, grains(1.9, 90, 0, 0, .035, .38, PANE)), (.40, .6, grains(1.8, 60, 2500, 14000, .006, .36))),
+    'WoodBreak': lambda: mixd(1.1, (0, 1.2, noise(.3, 300, 2600, .0004, .03)), (.03, .9, noise(.2, 700, 5200, .0004, .014)), (.075, .8, noise(.2, 500, 4200, .0004, .018)), (0, .6, ring(.4, [(190, 1, 1), (330, .7, .8), (610, .4, .6)], .05)), (.10, .5, grains(.9, 26, 700, 5200, .009, .2))),
+    'BodyFall': lambda: mixd(1.0, (0, 1.2, noise(.4, 45, 260, .003, .055)), (.01, .4, noise(.4, 400, 3000, .008, .06)), (.16, .7, noise(.3, 60, 340, .002, .035)), (.18, .22, noise(.3, 900, 4500, .01, .05))),
+    'CaseDrop': lambda: mixd(1.0, *((t, g, ring(.3, [(5200, 1, 1), (7400, .6, .7), (9800, .4, .5)], .035)) for t, g in ((0, 1), (.17, .55), (.29, .34), (.36, .2), (.41, .12)))),
+    'SuppressorTurn': lambda: mixd(.45, *((.022 * i, .30 + .12 * np.sin(i), noise(.05, 1900, 7500, .0008, .004)) for i in range(9)), (0, .45, noise(.35, 900, 4200, .06, .07)), (.05, .18, ring(.3, TUBE, .03))),
+    'SuppressorOff': lambda: mixd(.6, (0, .7, clack(.7, .012)), (.01, .5, noise(.3, 1200, 6500, .02, .05)), (.012, .7, ring(.5, TUBE, .07))),
+    'SuppressorOn': lambda: mixd(.6, (0, .9, clack(1, .016)), (.004, .8, ring(.5, TUBE, .05)), (0, .4, noise(.2, 120, 700, .001, .02)), (.05, .3, noise(.2, 1800, 6500, .01, .03))),
+}
+SOUNDS.update({k: THINGS[v] for k, v in dict(sup_turn='SuppressorTurn', sup_turn2='SuppressorTurn', sup_off='SuppressorOff', sup_seat='SuppressorOn').items()})
 for k_ in ('slap', 'charge_back', 'bolt_release', 'grip_snap'):
     del PISTOL[k_]
-LOUD = dict(charge_back=.50, slide_back=.42, slide_forward=.62, shot=1.0, mag_release=.30, mag_out=.34, mag_touch=.28, mag_seat=.55, slap=.42, bolt_release=.6, cloth=.24, grip_snap=.42, grab=.26, shoulder=.28)
+LOUD = dict(sup_turn=.30, sup_turn2=.30, sup_off=.40, sup_seat=.52, charge_back=.50, slide_back=.42, slide_forward=.62, shot=1.0, mag_release=.30, mag_out=.34, mag_touch=.28, mag_seat=.55, slap=.42, bolt_release=.6, cloth=.24, grip_snap=.42, grab=.26, shoulder=.28)
 
 
 def step(hard):
@@ -132,8 +163,9 @@ def track(events, segs, dur, bank=SOUNDS):
 
 
 if __name__ == '__main__':
-    for name, bank in (('AR15', SOUNDS), ('Deagle', PISTOL)):
+    for name, bank in (('AR15', SOUNDS), ('Deagle', PISTOL), ('World', THINGS)):
         os.makedirs(os.path.join(sys.argv[1], name), exist_ok=True)
         for k, f in bank.items():
+            if k.startswith('sup_'): continue                  # these are in World
             x = f(); save(os.path.join(sys.argv[1], name, k + '.wav'), x / np.abs(x).max() * .9)
-    print(len(SOUNDS), '+', len(PISTOL), 'sounds')
+    print(len(SOUNDS), '+', len(PISTOL), '+', len(THINGS), 'sounds')

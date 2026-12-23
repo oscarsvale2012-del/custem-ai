@@ -4,7 +4,7 @@ out, name = sys.argv[1], sys.argv[2]
 rig = open(f'{out}/src/Weapons/{name}/Rig.lua').read()
 want = {m[0]: np.array([float(q) for q in m[1].split(',')]) for m in re.findall(r'\["([^"]+)"\] = \{ bone = "[^"]+", size = \{ ([^}]+) \}', rig)}
 bad = 0
-for ext in ('glb', 'fbx'):
+for ext in ('glb',):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     f = f'{out}/{name}_Viewmodel.{ext}'
     (bpy.ops.import_scene.gltf if ext == 'glb' else bpy.ops.import_scene.fbx)(filepath=f)

@@ -1,11 +1,11 @@
 """Everything the game needs, for one gun (environment variable GUN = rifle (default) or deagle):
 python export_game.py gun.blend texture_dir out_dir [data|all]
-  data : Rig + animation clips as Roblox modules, bundled with the scripts of both guns into FPS_Guns.rbxmx
-  all  : the same plus <gun>_Viewmodel.glb / .fbx, <gun>_Rig_Animated.fbx and the textures"""
+  data : rig + animation clips as Roblox modules (out_dir/src/Weapons)
+  all  : the same plus <gun>_Viewmodel.glb, <gun>_Rig_Animated.fbx and the textures
+Afterwards: world_kit.py, merge_glb.py (one 3D file) and place.py (scripts and the ready-made place)"""
 import bpy, sys, os, math, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mathutils import Matrix
-from xml.sax.saxutils import escape
 import r6arms, gun, glass, rig, sight
 anim = rig.anim
 NAME = anim.WEAPON
@@ -76,11 +76,16 @@ def rig_module(obs):
     co = [o for o in obs if o.name == anim.FLASH_PART][0]
     tip = max(v.co.y for v in co.data.vertices)
     t += f'\t}},\n\tMuzzle = {{ {f(C3 @ [0, tip + .004, 0] * S)} }},\n\tPort = {{ {f(C3 @ np.array(anim.PORT) * S)} }}, -- where the empty cases come out\n\tCase = {{ {.0096 * anim.CASE[0] * S:.4f}, {.0445 * anim.CASE[1] * S:.4f} }},\n\tAim = {{ {f(C3 @ np.array(anim.AIM_DIR))} }}, -- the line over the sights\n'
-    E = anim.EFFECT
-    t += f'\tEffect = {{ -- what a shot gives off, the same numbers as in Blender\n\t\tfront = {E["front"] * S:.3f}, light = {E["light"]}, smoke = {E["smoke"]}, portSmoke = {E["port_smoke"]}, sparks = {{ {E["sparks"][0]}, {E["sparks"][1]} }}, wisps = {E["wisps"]}, cover = {E["cover"]},\n\t\tjets = {{\n'
-    for at, way, size in E['jets']:
-        w = C3 @ np.array(way, float); t += f'\t\t\t{{ at = {{ {f(C3 @ np.array(at, float) * S)} }}, way = {{ {f(w / np.linalg.norm(w))} }}, size = {size * S:.3f} }},\n'
-    t += '\t\t},\n\t},\n'
+    def effect(E, nm):
+        nonlocal t
+        t += f'\t{nm} = {{ -- what a shot gives off, the same numbers as in Blender\n\t\tfront = {E["front"] * S:.3f}, light = {E["light"]}, smoke = {E["smoke"]}, portSmoke = {E["port_smoke"]}, sparks = {{ {E["sparks"][0]}, {E["sparks"][1]} }}, wisps = {E["wisps"]}, cover = {E["cover"]},\n\t\tjets = {{\n'
+        for at, way, size in E['jets']:
+            w = C3 @ np.array(way, float); t += f'\t\t\t{{ at = {{ {f(C3 @ np.array(at, float) * S)} }}, way = {{ {f(w / np.linalg.norm(w))} }}, size = {size * S:.3f} }},\n'
+        t += '\t\t},\n\t},\n'
+    effect(anim.EFFECT, 'Effect')
+    if hasattr(anim, 'BARE_PART'):                             # the end of the barrel without the suppressor
+        tip = max(v.co.y for v in [o for o in obs if o.name == anim.BARE_PART][0].data.vertices)
+        t += f'\tBareMuzzle = {{ {f(C3 @ [0, tip + .002, 0] * S)} }},\n'; effect(anim.BARE_EFFECT, 'BareEffect')
     way = dict(Mag=(0, -1, 0), Charge=(0, 0, 1), Foregrip=(0, 0, 0))                    # Roblox axes: where the play goes
     t += '\tLoose = { -- parts with some play: studs, degrees, turning point, direction\n'
     for b_, (m, d) in anim.LOOSE.items():
@@ -91,28 +96,6 @@ def rig_module(obs):
         c = C3 @ np.array([0, sight.LENS_Y - 3.2, sight.S0[2] + 38.8]) * S / 1000
         t += f'\tLens = {{ width = {wx * S / 1000:.5f}, height = {wz * S / 1000:.5f}, center = {{ {f(c)} }} }},\n'
     return t + '}\n'
-
-
-def rbxmx(out, src):
-    """both guns and the scripts in one file that can be dragged into Studio"""
-    n = [0]
-
-    def item(cls, name, body='', source=None, extra=''):
-        n[0] += 1
-        s = f'<Item class="{cls}" referent="R{n[0]}"><Properties><string name="Name">{escape(name)}</string>{extra}'
-        if source is not None:
-            s += '<ProtectedString name="Source">' + escape(source) + '</ProtectedString>'
-        return s + '</Properties>' + body + '</Item>'
-    rd = lambda f: open(os.path.join(src, f)).read()
-    mod = lambda f: item('ModuleScript', os.path.basename(f)[:-4], source=rd(f))
-    body = item('Script', 'Client', source=rd('Client.lua'), extra='<bool name="Disabled">false</bool><token name="RunContext">2</token>')
-    body += mod('Settings.lua') + mod('Sampler.lua') + item('BindableEvent', 'Shot')
-    guns = ''
-    for g in sorted(os.listdir(os.path.join(src, 'Weapons'))):
-        guns += item('Folder', g, mod(f'Weapons/{g}/Rig.lua') + item('Folder', 'Clips', ''.join(mod(f'Weapons/{g}/Clips/{c}') for c in sorted(os.listdir(os.path.join(src, 'Weapons', g, 'Clips'))))))
-    x = '<roblox version="4">' + item('Folder', 'FPS_Guns', body + item('Folder', 'Weapons', guns)) + '</roblox>\n'
-    open(os.path.join(out, 'FPS_Guns.rbxmx'), 'w').write(x)
-    return len(x)
 
 
 def game_material(name, s, tex):
@@ -138,9 +121,8 @@ def main():
     lib = anim.library(); clips = {}
     for k in lib.values():
         clips[k.name] = clip_module(k); open(os.path.join(me, 'Clips', k.name + '.lua'), 'w').write(clips[k.name])
-    size = rbxmx(out, src)
     big = max(clips, key=lambda a: len(clips[a]))
-    print(NAME, 'rbxmx', size // 1024, 'KB, longest clip module', big, len(clips[big]), 'characters')
+    print(NAME, len(clips), 'clips, longest clip module', big, len(clips[big]), 'characters')
     if mode != 'all':
         return
     import tempfile
@@ -161,7 +143,7 @@ def main():
         o.data.materials.clear()
         if o.name == 'AR15_SightGlass':
             g = bpy.data.materials.new('AR15_Glass_Game'); g.use_nodes = True; p = g.node_tree.nodes['Principled BSDF']
-            p.inputs['Base Color'].default_value, p.inputs['Roughness'].default_value, p.inputs['Alpha'].default_value = (.35, .62, .52, 1), .03, .2
+            p.inputs['Base Color'].default_value, p.inputs['Roughness'].default_value, p.inputs['Alpha'].default_value = (.012, .013, .015, 1), .03, .25
             o.data.materials.append(g)
         else:
             if s not in mats:
@@ -172,7 +154,6 @@ def main():
     bpy.context.view_layer.update()
     gun.op(obs + [ra, la])
     bpy.ops.export_scene.gltf(filepath=os.path.join(out, NAME + '_Viewmodel.glb'), use_selection=True, export_apply=True, export_tangents=True, export_image_format='JPEG', export_image_quality=95, export_animations=False, export_yup=True)
-    bpy.ops.export_scene.fbx(filepath=os.path.join(out, NAME + '_Viewmodel.fbx'), use_selection=True, axis_forward='-Z', axis_up='Y', apply_scale_options='FBX_SCALE_ALL', bake_space_transform=True, use_tspace=True, path_mode='STRIP', bake_anim=False, object_types={'MESH'})
     # skinned version with every clip as a take, for Blender, Unity, Unreal or Roblox's own animation importer
     ob, cam, lib, _ = rig.assemble(gb, tex, showreel=False)
     keep = [o for o in bpy.data.objects if o.type == 'MESH']

@@ -1,9 +1,8 @@
 -- First-person guns. Runs on the player's own computer (RunContext = Client).
--- Needs: ReplicatedStorage > AR15_Viewmodel and Deagle_Viewmodel (the imported 3D models) and this folder.
+-- Needs this folder in ReplicatedStorage and the imported 3D models (FPS_Models.glb) anywhere in the game.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Lighting = game:GetService("Lighting")
 local Debris = game:GetService("Debris")
 local ContentProvider = game:GetService("ContentProvider")
@@ -11,7 +10,20 @@ local ContentProvider = game:GetService("ContentProvider")
 local folder = script.Parent
 local Settings = require(folder:WaitForChild("Settings"))
 local Sampler = require(folder:WaitForChild("Sampler"))
-local Shot = folder:WaitForChild("Shot") -- BindableEvent: fires (origin, direction, gun name) for every round, connect your damage code to it
+local Art = require(folder:WaitForChild("Art"))
+local Echo = require(folder:WaitForChild("Echo"))
+local Look = require(folder:WaitForChild("Look"))
+local World = require(folder:WaitForChild("World"))
+local Ballistics = require(folder:WaitForChild("Ballistics"))
+local Fire = folder:WaitForChild("Fire") -- tells the server about every round
+local Shot = folder:WaitForChild("Shot") -- BindableEvent for your own code: fires (origin, direction, gun name) for every round
+Art.index()
+Look.light()
+Look.bodycam()
+Look.keys()
+Look.beams()
+local dust = Look.dust()
+World.start()
 
 local player = Players.LocalPlayer
 player.CameraMode = Enum.CameraMode.LockFirstPerson
@@ -34,7 +46,7 @@ end
 local buildDot -- see below
 
 ------------------------------------------------------------------ fire, sparks and smoke. The numbers come from the Blender scene (Rig.Effect)
-local pictures = Settings.EffectPictures
+local pictures = { flash_front = Art.picture("flash_front"), flash_side = Art.picture("flash_side"), smoke = Art.picture("smoke") }
 local function vector(t)
 	return Vector3.new(t[1], t[2], t[3])
 end
@@ -71,9 +83,9 @@ local function buildCard(gun, picture)
 	return { part = part, gui = gui, image = image }
 end
 
-local function buildEffects(gun, muzzle)
-	local E, tip = gun.rig.Effect, vector(gun.rig.Muzzle)
-	local fx = { time = math.huge, strength = 0, cards = {}, sparks = {}, wisps = 0, wait = 0 }
+local function buildEffects(gun, muzzle, E, at)
+	local tip = vector(at)
+	local fx = { E = E, tip = tip, time = math.huge, strength = 0, cards = {}, sparks = {}, wisps = 0, wait = 0 }
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 176, 96)
 	light.Range = 10 + 3 * E.light
@@ -171,11 +183,12 @@ local function buildEffects(gun, muzzle)
 	fx.cloud = smoke(ahead * 0.4, ahead, E.front * 0.35, E.front * 1.3, { 0.43, 0.97 }, { 5, 33 }, 24, 3.2, 1, E.cover)
 	fx.wisp = smoke(Vector3.new(0, 0, 0), Vector3.new(0, 0.8, -0.6), 0.17, 1.1, { 0.57, 1 }, { 1.2, 2.2 }, 8, 1.6, 2, E.cover * 0.75)
 	fx.port = smoke(vector(gun.rig.Port) - tip, Vector3.new(0.8, 0.55, 0.1), 0.21, 1.25, { 0.33, 0.67 }, { 6, 14 }, 18, 3.2, 1, E.cover * 0.8)
-	gun.fx = fx
+	return fx
 end
 
 -- called for every round
-local function fireEffects(fx, E)
+local function fireEffects(fx)
+	local E = fx.E
 	fx.time, fx.strength = 0, 0.82 + 0.36 * math.random()
 	fx.wisps, fx.wait = math.min(E.wisps, fx.wisps + E.wisps * 0.4), 0.12
 	for _, c in ipairs(fx.cards) do
@@ -194,14 +207,15 @@ end
 
 -- called every frame. Returns how bright the flash is right now (0..1)
 local function updateEffects(gun, gunCFrame, eye, dt)
-	local fx, E = gun.fx, gun.rig.Effect
+	local fx = gun.fx
+	local E = fx.E
 	local hot = fx.time < 0.030
 	local seen = fx.time < 0.063 -- white-hot for two frames, then two frames of dying orange gas
 	for _, c in ipairs(fx.cards) do
 		c.gui.Enabled = seen
 		if seen then
 			local size = c.size * (hot and 1 or 1.1)
-			local tip = gunCFrame * vector(gun.rig.Muzzle)
+			local tip = gunCFrame * fx.tip
 			local cf
 			if c.jet then -- lies along the jet and turns its flat side to the eye
 				local up = gunCFrame * c.jet.way - gunCFrame.Position
@@ -239,13 +253,16 @@ local function updateEffects(gun, gunCFrame, eye, dt)
 end
 
 local function build(name, config)
-	local source = ReplicatedStorage:WaitForChild(name .. "_Viewmodel", 5)
-	if not source then
-		warn("Guns: put the 3D model " .. name .. "_Viewmodel into ReplicatedStorage. " .. name .. " is switched off until then")
+	local data = folder:WaitForChild("Weapons"):WaitForChild(name)
+	local gun = { name = name, config = config, rig = require(data:WaitForChild("Rig")), ammo = config.MagazineSize, clips = {}, parts = {}, offsets = {}, bones = {}, sounds = {}, can = {}, covered = false }
+	local complete = false
+	for partName, info in pairs(gun.rig.Parts) do
+		complete = complete or (info.bone == "Gun" and Art.parts[partName] ~= nil)
+	end
+	if not complete then
+		warn("Guns: the 3D model of the " .. name .. " is not imported yet. In Studio: File > Import 3D > FPS_Models.glb. " .. name .. " is switched off until then")
 		return nil
 	end
-	local data = folder:WaitForChild("Weapons"):WaitForChild(name)
-	local gun = { name = name, config = config, rig = require(data:WaitForChild("Rig")), ammo = config.MagazineSize, clips = {}, parts = {}, offsets = {}, bones = {}, sounds = {} }
 	for _, m in ipairs(data:WaitForChild("Clips"):GetChildren()) do
 		gun.clips[m.Name] = Sampler.load(require(m))
 	end
@@ -256,56 +273,92 @@ local function build(name, config)
 	local model = Instance.new("Model")
 	model.Name = "Viewmodel"
 	gun.model = model
-	local found = {}
-	for _, d in ipairs(source:GetDescendants()) do
-		if d:IsA("BasePart") then
-			found[string.gsub(d.Name, "%.%d+$", "")] = d
-		end
+	local turn = Art.turn(name, gun.rig.Parts)
+	if Settings.Flip then
+		turn = CFrame.Angles(0, math.pi, 0) * turn
 	end
 	for partName, info in pairs(gun.rig.Parts) do
 		local arm = partName == "Left Arm" or partName == "Right Arm"
-		local original = found[partName]
-		if original and not (arm and Settings.UseMyArms) then
-			local part = original:Clone()
+		local part, offset = nil, nil
+		if not (arm and Settings.UseMyArms) then
+			part, offset = Art.piece(partName, info, turn)
+		end
+		if part then
 			setup(part, model)
-			part.Size = Vector3.new(info.size[1], info.size[2], info.size[3])
-			local offset = CFrame.new(info.center[1], info.center[2], info.center[3])
-			if Settings.Flip then
-				offset = offset * CFrame.Angles(0, math.pi, 0)
-			end
+			part.Name = partName
 			table.insert(gun.parts, part)
 			table.insert(gun.offsets, offset)
 			table.insert(gun.bones, info.bone)
 			if string.find(partName, "SightGlass", 1, true) then
-				part.Material = Enum.Material.Glass
+				part.Material = Enum.Material.SmoothPlastic -- not Glass: Roblox hides bullet holes and smoke behind that material
 				part.Color = Settings.GlassColor
 				part.Transparency = Settings.GlassTransparency
-				part.Reflectance = 0.12
+				part.Reflectance = 0.03
+			elseif info.bone == "Suppressor" then
+				table.insert(gun.can, part)
 			end
-		elseif not original and not arm then
-			warn("Guns: part '" .. partName .. "' is missing from ReplicatedStorage." .. name .. "_Viewmodel")
+		elseif not arm then
+			warn("Guns: part '" .. partName .. "' is missing from the imported model")
 		end
 	end
 
-	-- an invisible point at the muzzle that carries the flash, the smoke and the sounds
-	local muzzle = Instance.new("Part")
-	muzzle.Name = "Muzzle"
-	muzzle.Transparency = 1
-	setup(muzzle, model)
-	muzzle.Size = Vector3.new(0.05, 0.05, 0.05)
-	local m = gun.rig.Muzzle
-	table.insert(gun.parts, muzzle)
-	table.insert(gun.offsets, CFrame.new(m[1], m[2], m[3]))
-	table.insert(gun.bones, "Gun")
-	if Settings.MuzzleEffects then
-		buildEffects(gun, muzzle)
+	-- an invisible point at the muzzle that carries the flash, the smoke and the sounds; the rifle has a second one for the bare barrel
+	local function muzzle(label, m, E)
+		local part = Instance.new("Part")
+		part.Name = label
+		part.Transparency = 1
+		setup(part, model)
+		part.Size = Vector3.new(0.05, 0.05, 0.05)
+		table.insert(gun.parts, part)
+		table.insert(gun.offsets, CFrame.new(m[1], m[2], m[3]))
+		table.insert(gun.bones, "Gun")
+		return part, Settings.MuzzleEffects and buildEffects(gun, part, E, m) or nil
 	end
-	for sound, id in pairs(config.Sounds) do
-		if id ~= "" then
-			local s = Instance.new("Sound")
-			s.SoundId = id
-			s.Parent = muzzle
-			gun.sounds[sound] = s
+	local tip, fx = muzzle("Muzzle", gun.rig.Muzzle, gun.rig.Effect)
+	gun.fxs = { fx }
+	if gun.rig.BareMuzzle then
+		local _, bare = muzzle("MuzzleBare", gun.rig.BareMuzzle, gun.rig.BareEffect)
+		gun.fxs = { fx, bare }
+		gun.covered = config.StartSuppressed
+	end
+	gun.fx = gun.fxs[gun.covered and 1 or #gun.fxs]
+	for _, part in ipairs(gun.can) do
+		part.Transparency = gun.covered and 0 or 1
+	end
+
+	-- sounds. Shots get several voices, so that the tail of one is not cut off by the next
+	local function voice(id, volume, speed)
+		local s = Instance.new("Sound")
+		s.SoundId = id
+		s.Volume = volume
+		s.PlaybackSpeed = speed or 1
+		s.RollOffMinDistance = 12
+		s.SoundGroup = Echo.group
+		s.Parent = tip
+		return s
+	end
+	for event, sound in pairs({ PullOut = "PullOut", Reload = "Reload", grip_snap = "FoldingGrip", charge_back = "Bolt", slide_back = "Bolt", AimIn = "AimIn", AimOut = "AimOut", sup_turn = "SuppressorTurn", sup_turn2 = "SuppressorTurn", sup_off = "SuppressorOff", sup_seat = "SuppressorOn" }) do
+		local id = Echo.id(sound)
+		if id then
+			gun.sounds[event] = voice(id, 0.8)
+		end
+	end
+	for _, kind in ipairs({ "Shot", "ShotSuppressed" }) do
+		local id = Echo.id(kind)
+		if id and (kind == "Shot" or gun.rig.BareMuzzle) then
+			local list = {}
+			for i = 1, 5 do
+				local s = voice(id, kind == "Shot" and config.ShotVolume or config.SuppressedVolume)
+				local eq = Instance.new("EqualizerSoundEffect")
+				if kind == "Shot" then -- a hard crack with a push in the chest
+					eq.LowGain, eq.MidGain, eq.HighGain = 4, 0, 2
+				else -- the suppressor eats the crack and leaves a dull thump
+					eq.LowGain, eq.MidGain, eq.HighGain = 0, -7, -20
+				end
+				eq.Parent = s
+				list[i] = s
+			end
+			gun.sounds[kind] = list
 		end
 	end
 	if gun.rig.Lens then
@@ -355,13 +408,46 @@ function buildDot(gun)
 	gui.Brightness = 4
 	gui.ClipsDescendants = true
 	gui.ResetOnSpawn = false
+	gui.ZOffset = 1 -- in front of the dark glass
 	gui.Adornee = lens
 	gui.Parent = lens
+	-- the glass: clear, a little dark, darker towards the rounded edge, a faint reflection
+	local tint = Art.picture("lens")
+	if tint ~= "" and Settings.GlassDark > 0 then
+		local coat = Instance.new("SurfaceGui")
+		coat.Name = "Coat"
+		coat.Face = Enum.NormalId.Back
+		coat.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		coat.PixelsPerStud = 1500
+		coat.LightInfluence = 0.75
+		coat.Brightness = 1
+		coat.ResetOnSpawn = false
+		coat.Adornee = lens
+		coat.Parent = lens
+		local image = Instance.new("ImageLabel")
+		image.BackgroundTransparency = 1
+		image.Size = UDim2.fromScale(1, 1)
+		image.Image = tint
+		image.ImageTransparency = 1 - math.min(1, Settings.GlassDark)
+		image.Parent = coat
+	end
 	local dot = Instance.new("Frame")
 	dot.AnchorPoint = Vector2.new(0.5, 0.5)
 	dot.BackgroundTransparency = 1
 	dot.Size = UDim2.fromOffset(0, 0)
 	dot.Parent = gui
+	local glow = Art.picture("dot")
+	if glow ~= "" and Settings.DotGlow > 0 then
+		local image = Instance.new("ImageLabel")
+		image.AnchorPoint = Vector2.new(0.5, 0.5)
+		image.Position = UDim2.fromScale(0.5, 0.5)
+		image.BackgroundTransparency = 1
+		image.Size = UDim2.fromOffset(Settings.DotSize * 1500 * 6, Settings.DotSize * 1500 * 6)
+		image.Image = glow
+		image.ImageColor3 = Settings.DotColor
+		image.ImageTransparency = 1 - Settings.DotGlow
+		image.Parent = dot
+	end
 	for _, ring in ipairs({ { 4.2, 0.95 }, { 2.8, 0.9 }, { 1.8, 0.72 }, { 1, 0 } }) do
 		local f = Instance.new("Frame")
 		f.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -391,7 +477,9 @@ local function updateDot(gun, gunCFrame, eye)
 	end
 	local p = cf:PointToObjectSpace(eye + look * depth)
 	local x, y = p.X / size.width, p.Y / size.height
-	dot.Visible = math.abs(x) < 0.5 and math.abs(y) < 0.5
+	-- the window has round corners; the dot disappears behind them
+	local cx, cy = math.max(0, math.abs(p.X) - size.width / 2 + size.height * 0.16), math.max(0, math.abs(p.Y) - size.height / 2 + size.height * 0.16)
+	dot.Visible = cx * cx + cy * cy < (size.height * 0.16) ^ 2
 	dot.Position = UDim2.fromScale(0.5 + x, 0.5 - y)
 end
 
@@ -407,39 +495,6 @@ end
 local depthOfField = effect("DepthOfFieldEffect", { Name = "Guns_AimBlur", FarIntensity = 0, NearIntensity = 0, FocusDistance = 60, InFocusRadius = 52 })
 local dazzle = effect("ColorCorrectionEffect", { Name = "Guns_Dazzle", Brightness = 0, TintColor = Color3.fromRGB(255, 244, 228), Enabled = false })
 local turnBlur = effect("BlurEffect", { Name = "Guns_TurnBlur", Size = 0 })
-
-local recText
-if Settings.Bodycam then
-	effect("ColorCorrectionEffect", { Name = "Guns_Bodycam", Contrast = 0.12, Saturation = -0.18, Brightness = 0.01, TintColor = Color3.fromRGB(244, 250, 246) })
-	local screen = Instance.new("ScreenGui")
-	screen.Name = "Bodycam"
-	screen.IgnoreGuiInset = true
-	screen.ResetOnSpawn = false
-	for i, rotation in ipairs({ 0, 90, 180, 270 }) do -- dark corners
-		local edge = Instance.new("Frame")
-		edge.Size = UDim2.fromScale(1, 1)
-		edge.BorderSizePixel = 0
-		edge.BackgroundColor3 = Color3.new(0, 0, 0)
-		local g = Instance.new("UIGradient")
-		g.Rotation = rotation
-		g.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.22, 1), NumberSequenceKeypoint.new(1, 1) })
-		g.Parent = edge
-		edge.Parent = screen
-	end
-	recText = Instance.new("TextLabel")
-	recText.BackgroundTransparency = 1
-	recText.AnchorPoint = Vector2.new(1, 0)
-	recText.Position = UDim2.new(1, -28, 0, 24)
-	recText.Size = UDim2.fromOffset(300, 24)
-	recText.Font = Enum.Font.Code
-	recText.TextSize = 18
-	recText.TextXAlignment = Enum.TextXAlignment.Right
-	recText.TextColor3 = Color3.fromRGB(235, 240, 235)
-	recText.TextTransparency = 0.15
-	recText.Text = ""
-	recText.Parent = screen
-	screen.Parent = player:WaitForChild("PlayerGui")
-end
 
 ------------------------------------------------------------------ state
 local guns = {}
@@ -457,6 +512,7 @@ local shots = {} -- rounds whose recoil is still running
 local climb = { 0, 0, 0, 0, 0, 0 }
 local afterKick -- where the camera pointed before the mouse moved it
 local clock, loopTime, readyAt = 0, 0, 0
+local running, listen = 0, 1
 local weights = { Idle = 1, Walk = 0, Run = 0, Sprint = 0 }
 local aim, aimFov, aimBlur = 0, Settings.HipFov, 0
 local lastShake = CFrame.new()
@@ -469,18 +525,47 @@ local follow, push, loose, elbow = springs(), springs(), springs(), springs() --
 local dip, falling = { 0, 0 }, 0
 local eye, aimLine, port = Vector3.new(), Vector3.new(0, 0, -1), CFrame.new()
 
-local BLEND = { Equip = 0.01, AimIn = 0.05, AimOut = 0.05, Reload = 0.10, ReloadEmpty = 0.10 }
+local BLEND = { Equip = 0.01, AimIn = 0.05, AimOut = 0.05, Reload = 0.10, ReloadEmpty = 0.10, SuppressorOff = 0.10, SuppressorOn = 0.10 }
+local HANDS_FULL = { Reload = true, ReloadEmpty = true, SuppressorOff = true, SuppressorOn = true }
+local START_SOUND = { Equip = "PullOut", Reload = "Reload", ReloadEmpty = "Reload", AimIn = "AimIn", AimOut = "AimOut" }
 
 local function play(name)
 	action, actionTime = name, 0
 	fade, fadeFrom = 0, pose
+	local sound = gun.sounds[START_SOUND[name]]
+	if sound then
+		sound:Play()
+	end
+end
+
+-- suppressor on or off: the part, the muzzle, the flash and the sound all change together
+local function cover(on)
+	gun.covered = on
+	for _, part in ipairs(gun.can) do
+		part.Transparency = on and 0 or 1
+	end
+	local fx = gun.fxs[on and 1 or 2]
+	if fx and fx ~= gun.fx then
+		for _, c in ipairs(gun.fx.cards) do
+			c.gui.Enabled = false
+		end
+		gun.fx.light.Brightness, gun.fx.time, gun.fx.wisps = 0, math.huge, 0
+		gun.fx = fx
+	end
 end
 
 local function busy()
 	if action == "Equip" then -- as soon as the hands are on the gun you can shoot, the rest is settling in
 		return switching or actionTime < (gun.clips.Equip.events.shoulder or math.huge)
 	end
-	return switching or action == "Reload" or action == "ReloadEmpty"
+	return switching or HANDS_FULL[action] == true
+end
+
+local function suppressor()
+	if gun and gun.rig.BareMuzzle and not busy() then
+		aiming = false
+		play(gun.covered and "SuppressorOff" or "SuppressorOn")
+	end
 end
 
 local function reload()
@@ -541,12 +626,15 @@ local function shoot(cameraLook, velocity)
 	local up, across = config.ViewKick * (1 + v * (2 * math.random() - 1)), config.ViewKickSide * side * (0.4 + 0.6 * math.random())
 	climb[3], climb[4] = climb[3] + up * config.ViewReturn, climb[4] + across * config.ViewReturn
 	climb[5], climb[6] = climb[5] + up * (1 - config.ViewReturn), climb[6] + across * (1 - config.ViewReturn)
-	if gun.sounds.shot then
-		gun.sounds.shot.PlaybackSpeed = 0.97 + 0.06 * math.random() -- no two shots sound the same
-		gun.sounds.shot:Play()
+	local voices = gun.sounds[gun.covered and "ShotSuppressed" or "Shot"]
+	if voices then
+		gun.voice = (gun.voice or 0) % #voices + 1
+		local s = voices[gun.voice]
+		s.PlaybackSpeed = (config.ShotSpeed or 1) * (0.97 + 0.06 * math.random()) -- no two shots sound the same
+		s:Play()
 	end
 	if gun.fx then
-		fireEffects(gun.fx, gun.rig.Effect)
+		fireEffects(gun.fx)
 	end
 	for i = 1, 3 do -- the shot rattles through the magazine and the arms
 		loose[i][2] = loose[i][2] + (2 * math.random() - 1) * 34
@@ -555,7 +643,14 @@ local function shoot(cameraLook, velocity)
 	if Settings.EjectCases then
 		eject(velocity)
 	end
-	Shot:Fire(eye, aiming and aimLine or cameraLook, gun.name) -- while aiming, the round goes where the sights point
+	local way = aiming and aimLine or cameraLook -- while aiming, the round goes where the sights point
+	Shot:Fire(eye, way, gun.name)
+	Fire:FireServer(eye, way, gun.name, gun.covered)
+	for _, hit in ipairs(Ballistics.trace(eye, way, Settings.Range, { player.Character, workspace.CurrentCamera })) do
+		if Ballistics.STATIC[hit.kind] then -- your own holes appear at once; glass, doors and bodies are up to the server
+			World.static(hit, way)
+		end
+	end
 end
 
 UserInputService.InputBegan:Connect(function(input, processed)
@@ -573,6 +668,8 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		walkHeld = true
 	elseif key == Settings.ReloadKey then
 		reload()
+	elseif key == Settings.SuppressorKey then
+		suppressor()
 	else
 		for name, config in pairs(Settings.Weapons) do
 			if key == config.Key then
@@ -611,6 +708,15 @@ end)
 
 RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1, function(dt)
 	local camera = workspace.CurrentCamera
+	running = running + dt
+	Look.update(running, camera.ViewportSize.X)
+	dust.CFrame = CFrame.new(camera.CFrame.Position)
+	listen = listen + dt
+	Look.adapt(Echo.inside, dt)
+	if listen > 0.2 then
+		Echo.listen(camera.CFrame.Position, { camera, dust, player.Character }, listen)
+		listen = 0
+	end
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -625,11 +731,6 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		useCharacterArms(gun, character)
 	end
 	clock = clock + dt
-	if recText then
-		local s = math.floor(clock)
-		recText.Text = string.format("%s REC  %02d:%02d:%02d", s % 2 == 0 and "●" or " ", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60)
-	end
-
 	-- how fast are we going?
 	local v = root.AssemblyLinearVelocity
 	local speed = math.sqrt(v.X * v.X + v.Z * v.Z)
@@ -736,8 +837,15 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		local pace = action == "Equip" and gun.config.DrawSpeed or (action == "Reload" or action == "ReloadEmpty") and gun.config.ReloadSpeed or 1
 		actionTime = actionTime + dt * pace
 		for name, t in pairs(clip.events) do
-			if t >= before and t < actionTime and gun.sounds[name] then
-				gun.sounds[name]:Play()
+			if t >= before and t < actionTime then
+				if gun.sounds[name] then
+					gun.sounds[name]:Play()
+				end
+				if name == "sup_away" then -- it is out of sight, in the pouch
+					cover(false)
+				elseif name == "sup_show" then
+					cover(true)
+				end
 			end
 		end
 		if actionTime >= clip.duration then
@@ -880,7 +988,7 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		updateDot(gun, world.Gun, eye)
 	end
 	if gun.fx then
-		local level = updateEffects(gun, world.Gun, eye, dt) * gun.rig.Effect.light / 4.5 * Settings.ScreenFlash
+		local level = updateEffects(gun, world.Gun, eye, dt) * gun.fx.E.light / 4.5 * Settings.ScreenFlash
 		dazzle.Enabled = level > 0
 		dazzle.Brightness = 0.07 * level
 	end
@@ -894,9 +1002,18 @@ task.spawn(function()
 			table.insert(list, id)
 		end
 	end
+	for name in pairs(Art.parts) do
+		local id = string.find(name, "^Pic_") and Art.picture(string.sub(name, 5)) or ""
+		if id ~= "" and not table.find(list, id) then
+			table.insert(list, id)
+		end
+	end
 	if #list > 0 then
 		ContentProvider:PreloadAsync(list)
 	end
 end)
 
+pcall(function()
+	UserInputService.MouseIconEnabled = false -- no crosshair on a bodycam
+end)
 switchTo(Settings.StartWith)

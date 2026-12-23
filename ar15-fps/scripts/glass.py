@@ -52,19 +52,19 @@ def material(dot_moa=5.0, power=9.0, name='AR15_Glass'):
     dot = _n(t, 'Emission')
     dot.inputs[0].default_value = (1, .004, .003, 1)
     L(mt('MULTIPLY', mt('ADD', core.outputs[0], halo.outputs[0]), power), dot.inputs[1])
-    # coating: a little warm-green in transmission, violet-blue in reflection, stronger at grazing angles
+    # clear glass, only a little dark; a weak neutral reflection, stronger at grazing angles
     fr = _n(t, 'LayerWeight')
     fr.inputs[0].default_value = .35
     tr = _n(t, 'BsdfTransparent')
     tc = _n(t, 'Mix', dict(data_type='RGBA'))
     L(fr.outputs['Facing'], tc.inputs[0])
-    tc.inputs[6].default_value, tc.inputs[7].default_value = (.80, .93, .86, 1), (.86, .84, .55, 1)
+    tc.inputs[6].default_value, tc.inputs[7].default_value = (.72, .735, .745, 1), (.55, .56, .57, 1)
     L(tc.outputs[2], tr.inputs[0])
     gl = _n(t, 'BsdfAnisotropic')
     gl.inputs['Roughness'].default_value = .015
     gc = _n(t, 'Mix', dict(data_type='RGBA'))
     L(fr.outputs['Facing'], gc.inputs[0])
-    gc.inputs[6].default_value, gc.inputs[7].default_value = (.42, .30, 1, 1), (.95, .85, .55, 1)
+    gc.inputs[6].default_value, gc.inputs[7].default_value = (.70, .74, .80, 1), (.90, .90, .90, 1)
     L(gc.outputs[2], gl.inputs[0])
     # smears and dust that catch the light
     tcord = _n(t, 'TexCoord')
@@ -79,7 +79,7 @@ def material(dot_moa=5.0, power=9.0, name='AR15_Glass'):
         sm.inputs[i + 1].default_value = v
     f = _n(t, 'MapRange', dict(clamp=True))
     L(fr.outputs['Facing'], f.inputs[0])
-    for i, v in enumerate((0, 1, .075, .62)):
+    for i, v in enumerate((0, 1, .04, .55)):
         f.inputs[i + 1].default_value = v
     m1, m2, ad, out = _n(t, 'MixShader'), _n(t, 'MixShader'), _n(t, 'AddShader'), _n(t, 'OutputMaterial')
     L(f.outputs[0], m1.inputs[0]); L(tr.outputs[0], m1.inputs[1]); L(gl.outputs[0], m1.inputs[2])

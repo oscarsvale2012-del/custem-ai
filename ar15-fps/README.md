@@ -1,55 +1,93 @@
-# First-person guns for Roblox R6: AR-15 and Deagle
+# Bodycam shooting range for Roblox R6: AR-15 and Deagle
 
-Two guns made from the photos, each with its own textures, sounds, R6 first-person arms, first-person camera and 12 animations:
+A finished Roblox place with two guns in first person, bodycam look, realistic light, glass that shatters, doors that splinter, and test
+dummies that bleed and slowly go limp. All models and textures were made in Blender.
 
-* **AR-15** with reflex sight, suppressor and folding foregrip
-* **Deagle** in stainless steel, with the ported barrel and black rubber grips
+## Start it in Roblox Studio
 
-| File | What it is |
-|---|---|
-| `all_animations_ar15.mp4`, `all_animations_deagle.mp4` | every animation of each gun, one after another, through the first-person bodycam |
-| `renders/` | close-ups and views through the first-person camera |
-| `ar15_fps.blend`, `deagle_fps.blend` | the full Blender scenes: rig, camera, animations, preview corridor (Blender 5.3 or newer) |
-| `roblox/AR15_Viewmodel.glb`, `roblox/Deagle_Viewmodel.glb` | the 3D models for Roblox Studio (`.fbx` is the same without textures) |
-| `roblox/FPS_Guns.rbxmx` | the scripts and animations of both guns for Roblox Studio |
-| `roblox/textures/` | colour, roughness, metalness and normal maps |
-| `roblox/textures/Effects/` | muzzle flames and smoke as picture sheets, from a small gas simulation |
-| `roblox/sounds/` | shots, reloads, slide and cloth sounds, made from scratch |
-| `roblox/*_Rig_Animated.fbx` | the skinned rigs with every clip, for other programs |
+1. Open **`roblox/Bodycam_Range.rbxl`** (File > Open from File). You see plain blocks at first, that is normal.
+2. **File > Import 3D**, choose **`roblox/FPS_Models.glb`**, leave every option as it is and press **Import**. It takes a few minutes, because more
+   than 100 pictures are uploaded. It does not matter where the models land.
+3. **Allow your sounds**: they must belong to you, or be allowed for this game (Creator Dashboard > the sound > Permissions).
+   Save the place to Roblox first (**File > Save to Roblox**), so that it has a game to allow them for.
+4. Press **Play**.
 
-## Put them in your game
-
-1. In Roblox Studio: **Import 3D** and choose `AR15_Viewmodel.glb`. Leave the sizes alone, the script sets the exact sizes itself. Do the same with `Deagle_Viewmodel.glb`.
-2. Name the imported models `AR15_Viewmodel` and `Deagle_Viewmodel` and drag them into **ReplicatedStorage**.
-3. Right-click **ReplicatedStorage**, *Insert from File*, choose `FPS_Guns.rbxmx`.
-4. In **Game Settings > Avatar** choose **R6**. Press **Play**.
+Do not use an `.fbx` for this: only the `.glb` carries the full colours.
 
 | Key | |
 |---|---|
 | `1` / `2` | AR-15 / Deagle (the same key again puts it away) |
-| Right mouse / left mouse | aim / fire |
+| Left mouse / right mouse | fire / aim |
 | `R` | reload |
+| `T` | take the suppressor off, put it back on |
+| `E` | open and close a door |
 | `Shift` / `Ctrl` | sprint / walk |
 
-Everything you may want to change is in the `Settings` module: speeds, zoom, blur, dot colour, ammo, bodycam look, your own character's
-arms, and for each gun how hard it kicks (`Recoil`), how far it pushes your aim (`ViewKick`) and how much of that comes back (`ViewReturn`).
-`DrawSpeed` and `ReloadSpeed` make the pull-out and the reloads faster. If a gun points backwards after importing, set `Flip = true`.
+## Put it into your own game
 
-Two things need an upload first (**Asset Manager > Import**), because a script cannot carry files. Paste the ids into `Settings`:
+1. Import `FPS_Models.glb` as above.
+2. Drag `roblox/FPS_Guns.rbxmx` from your folder into the Studio window, then move `FPS_Guns` into **ReplicatedStorage**.
+3. **Game Settings > Avatar**: choose **R6**.
+4. Name any part of your map and it comes to life when the game starts:
 
-* **Sounds**: the files from `sounds/`, into `Sounds` of each gun.
-* **Muzzle flames and smoke**: `flash_front`, `flash_side` and `smoke` from `textures/Effects`, into `EffectPictures`. Until then the game
-  shows a simpler flame and smoke that come with Roblox.
- `FPS_Guns > Shot` is a BindableEvent that fires `(origin, direction, gun name)` for every round: connect your damage
-code to it, and check hits on the server.
+| Name of the part | What it becomes |
+|---|---|
+| `BreakableGlass` | a pane that cracks and shatters. Any size, thin in one direction |
+| `WoodenDoor` | a wooden door with hinges that breaks into splinters. 4.2 x 7 x 0.22 studs |
+| `TestDummy` | a dummy that bleeds and falls. 2 x 5 x 1 studs |
+
+The scripts set the light and colours of the whole game. If you want to keep your own light, set `Lighting = false` in `Settings`.
+
+## Settings
+
+Everything you may want to change is in the module `FPS_Guns > Settings`: sounds, keys, speeds, ammo, damage, recoil, scope glass (`GlassDark`), red dot,
+bodycam text, light, echo, how many hits glass and doors take, and blood.
+
+**Your sounds** are already in there. Two things to know:
+
+* The number for *pull-out* is the same as the number for the *shot*. Put the right one into `PullOut`.
+* The bolt uses the same number as the reload.
+
+**More sounds**: the folder `roblox/sounds/World` has 13 files for what was still missing (glass, wood, concrete, metal, body, empty cases, turning the
+suppressor). Upload them in Studio (**Asset Manager > Import**) and write their numbers into `Settings`. Until then the game uses simple sounds that come with Roblox, where there is one that fits.
+
+**Blood**: `Blood` can be `"Realistic"`, `"Light"` or `"Off"`. Roblox rates games by what they show: a lot of realistic blood means the label
+*Restricted* (18+), light realistic blood *Moderate*. Fill in the content questionnaire honestly, or choose `"Light"` or `"Off"`.
+Roblox also checks uploaded pictures; if it refuses one of the blood pictures, the game keeps working without it.
+
+## What is in it
+
+| File | What it is |
+|---|---|
+| `roblox/Bodycam_Range.rbxl` | the ready-made place (`.rbxlx` is the same as text) |
+| `roblox/FPS_Models.glb` | all 3D models and pictures in one file: both guns, arms, corridor, door, dummy, bullet holes, cracks, blood |
+| `roblox/FPS_Guns.rbxmx` | all scripts and animations, for your own game |
+| `roblox/sounds/`, `roblox/textures/` | sounds and pictures as single files |
+| `renders/` | pictures of the range |
+| `suppressor_and_scope.mp4`, `all_animations_ar15.mp4`, `all_animations_deagle.mp4` | the animations through the first-person bodycam |
+| `ar15_fps.blend`, `deagle_fps.blend` | the Blender scenes: rig, camera, animations (Blender 5.3 or newer) |
+| `roblox/*_Rig_Animated.fbx` | the skinned rigs with every clip, for other programs |
+
+## How it behaves
+
+* **Bullets** go through glass and thin wood and hit what is behind. Concrete gets a crater with dust and chips, wood a small hole in front and a torn one behind, metal sparks.
+* **Glass** cracks from the point you hit. After three rifle hits (two from the Deagle) the pane comes down; a few teeth stay in the frame.
+* **Doors** are built from 40 pieces. A piece breaks out after three hits, you can shoot and look through the hole, and whatever loses its hold falls.
+* **Dummies** get wounds and stains that spread, drip and leave marks on the wall and floor. They bleed to death if you only wound them. When they die, the joints
+  go limp over about two seconds, then a pool grows. Glass, doors and dummies come back after a while.
+* **Sound** depends on where you are: the script feels for walls and a roof around the camera. Inside there is echo, the bigger the room the longer. Outside shots are about twice as loud, with a long roll.
+* **Light**: low sun from the window side, real shadows, light beams in the dust, cool shadows and warm highlights. The camera adapts: outside you are blinded for a moment.
+* **Scope**: clear glass, a little dark, with a black rounded rim. The red dot is a real reflex dot: it is drawn where the aiming line crosses the glass, so it stays on the target when the gun moves and leaves the glass when your eye is off-axis.
+* **Server**: damage is decided on the server. It ignores shots from too far away or faster than the gun can fire. `FPS_Guns > Shot` fires `(origin, direction, gun name)` for your own scripts. `HurtPlayers` decides whether players can hurt each other.
 
 ## Animations
 
-`Equip`, `Idle`, `Walk`, `Run`, `Sprint`, `AimIn`, `AimIdle`, `AimOut`, `Fire`, `AimFire`, `Reload`, `ReloadEmpty`. In Blender: select the
+`Equip`, `Idle`, `Walk`, `Run`, `Sprint`, `AimIn`, `AimIdle`, `AimOut`, `Fire`, `AimFire`, `Reload`, `ReloadEmpty`, and for the rifle `SuppressorOff` and `SuppressorOn`. In Blender: select the
 rig `Viewmodel` and pick one in the Action editor. `Showreel` plays them all as one take.
 
 * **Pull-out**: the rifle is hauled up on its sling, the charging handle ripped back and let go, the folding grip snapped down. The pistol comes out of the holster, the left hand racks the slide and closes around the grip.
 * **Reload**: old magazine out, new one in, then the charging handle (rifle) or the slide (pistol) is pulled by hand, every time.
+* **Suppressor**: the left hand turns it twice, draws it off and puts it away; on again it comes from the belt, finds the end of the barrel and is turned tight.
 * **Deagle grip**: both hands stay on the gun while standing, walking, running, sprinting, aiming and shooting.
 * **Weight**: the muzzle stays behind when the hands speed up and swings past when they stop. Magazine, folding grip and charging handle rattle, elbows swing after the hands.
 
@@ -60,8 +98,8 @@ you land. `SwayAmount`, `JiggleAmount` and `ShakeAmount` in `Settings` set how m
 
 Every shot picks one of 16 flames for the front and one for each jet of gas, with its own size and angle, so no two look alike: two frames
 white-hot, two frames of dying orange gas. With it come glowing powder, a cloud of smoke, gas from the ejection port, a flickering light and a
-short dazzle of the camera. After the last shot the barrel keeps smoking for a moment. The rifle has a suppressor, so its flash is small; the Deagle throws a
-fireball and two more flames out of the slots on top of the barrel.
+short dazzle of the camera. After the last shot the barrel keeps smoking for a moment. With the suppressor the rifle's flash is small, without it a star
+of five flames bursts from the flash hider; the Deagle throws a fireball and two more flames out of the slots on top of the barrel.
 
 ## Recoil
 
@@ -71,9 +109,10 @@ The aim climbs as well and comes back down. If you pull the mouse down against i
 
 ## Good to know
 
-* The scripts were tested outside Roblox against a small stand-in (`tests/run.py`): every part lands where Blender puts it, also during recoil. Flames, light, smoke and the live jiggle are checked there as well. They have **not** been run in Roblox Studio yet.
-* The red dot is a real reflex dot: it is drawn where the aiming line crosses the glass, so it stays on the target when the gun moves, and leaves the glass when your eye is off-axis.
-* Every mesh stays below Roblox's limit of 20,000 triangles. In total the rifle has about 87,000 and the Deagle about 26,000.
+* The scripts were tested outside Roblox: a stand-in plays the real place and checks every property against Roblox's own list (`tests/`). They have **not** been run in Roblox Studio yet. How heavy the doors and the ragdoll feel can only be judged there; `DoorStrength` and `Push` in `Settings` are the first things to try.
+* The pictures in `renders/` show this place drawn by Blender, not by Roblox.
+* If a gun points backwards after importing, set `Flip = true`. Normally the script notices that by itself.
+* Every mesh stays below Roblox's limit of 20,000 triangles.
 * The markings (LEGEND ARMS CO., LEGEND FORCE PISTOL, TAC-FOLD, REFLEX 1X) are invented on purpose instead of real brands.
 
 ## Build it again
@@ -82,9 +121,18 @@ The aim climbs as well and comes back down. If you pull the mouse down against i
 python scripts/gun.py    work textures 2048                 # model, unwrap, bake (GUN=deagle in front of a command does the Deagle)
 python scripts/r6arms.py work textures                      # arms
 python scripts/bake_world.py corridor 4096                  # preview corridor with its light baked in
-python scripts/effects.py roblox/textures/Effects             # flames and smoke
+python scripts/effects.py roblox/textures/Effects           # flames and smoke
 python scripts/scene.py  work/gun.blend textures scene.blend corridor
 python scripts/gallery.py render scene.blend frames 800 5 ; python scripts/gallery.py film frames scene.blend.json all_animations_ar15.mp4
 python scripts/export_game.py work/gun.blend textures roblox
+
+python scripts/kit_textures.py sheets ; python scripts/kit_pictures.py pictures            # the range: walls, door, dummy, holes, blood
+python scripts/world_kit.py sheets pictures textures kit.blend kit                         # -> kit/World_Kit.glb
+python scripts/merge_glb.py roblox/FPS_Models.glb roblox/AR15_Viewmodel.glb roblox/Deagle_Viewmodel.glb kit/World_Kit.glb
+python scripts/sounds.py roblox/sounds
+python scripts/roblox_api.py node_modules/@rbxts/types api.json                            # Roblox's own list of classes and enums
+python scripts/place.py roblox api.json
+
 python tests/run.py AR15 ; python tests/run.py Deagle ; python tests/run.py both
+python tests/play.py glass ; python tests/play.py door ; python tests/play.py dummy ; python tests/play.py look ; python tests/play.py plain
 ```

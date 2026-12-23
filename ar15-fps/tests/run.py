@@ -1,29 +1,17 @@
-"""Runs the Roblox scripts against a small stand-in for the Roblox API and compares part positions with Blender's.
+"""Plays the guns in the real place inside the stand-in for Roblox (fake_roblox.lua) and compares every part with Blender's.
 This finds script errors and wrong maths; it is not a replacement for trying it in Roblox Studio.
 python run.py AR15 | python run.py Deagle | python run.py both"""
 import os, sys, numpy as np
-from lupa.lua54 import LuaRuntime
-H = os.path.dirname(os.path.abspath(__file__)); SRC = os.path.join(H, '../roblox/src')
+H = os.path.dirname(os.path.abspath(__file__))
 WHICH = sys.argv[1] if len(sys.argv) > 1 else 'both'
 if WHICH == 'Deagle':
     os.environ['GUN'] = 'deagle'
-sys.path.insert(0, os.path.join(H, '../scripts'))
-L = LuaRuntime(unpack_returned_tuples=True)
-L.execute(open(os.path.join(H, 'fake_roblox.lua')).read())
-g = L.globals()
-rd = lambda p: open(os.path.join(SRC, p)).read()
-for n in ('Settings', 'Sampler'):
-    g.addModule(n, rd(n + '.lua'))
-for w in ('AR15', 'Deagle'):
-    g.addGun(w, rd(f'Weapons/{w}/Rig.lua'))
-    for f in sorted(os.listdir(os.path.join(SRC, 'Weapons', w, 'Clips'))):
-        g.addClip(w, f[:-4], rd(f'Weapons/{w}/Clips/{f}'))
-S = g.Settings
+sys.path[:0] = [H, os.path.join(H, '../scripts')]
+import game as world
+L, g, S, folder, client = world.world(turned=0 if WHICH == 'AR15' else 180)          # one run with the 3D file imported straight, the other turned around
 S.StartWith = WHICH if WHICH != 'both' else 'AR15'
-if WHICH != 'both':                                              # one run with the uploaded pictures, the other with what comes with Roblox
-    for n in ('flash_front', 'flash_side', 'smoke'):
-        S.EffectPictures[n] = 'rbxassetid://1'
-g.runClient(rd('Client.lua'))
+Rigs = {w: g.require(folder.Weapons[w].Rig) for w in ('AR15', 'Deagle')}
+client()
 bad = 0
 now = [0.0]
 
@@ -45,7 +33,8 @@ def run(s, dt=1 / 60, watch=None):
 
 def pose(name):
     r = [*g.partPose(name).values()]
-    return np.array(r[:3]), np.array(r[3:]).reshape(3, 3)
+    turned = WHICH != 'AR15' and name in Rigs[WHICH if WHICH != 'both' else 'Deagle'].Parts          # the mesh came in the wrong way round, so the part is turned back
+    return np.array(r[:3]), np.array(r[3:]).reshape(3, 3) @ (np.diag([-1, 1, -1]) if turned else np.eye(3))
 
 
 def base():
@@ -63,8 +52,8 @@ def one_gun():
     anim = rig.anim; cfg = S.Weapons[WHICH]
     lib = anim.library(); want = {n: anim.solve(k) for n, k in lib.items()}
     R4 = lambda m: ex.to_roblox(m[None])[0]
-    parts = [(n, i.bone) for n, i in g.Rigs[WHICH].Parts.items()]
-    centre = {n: np.array([*g.Rigs[WHICH].Parts[n].center.values()]) for n, _ in parts}
+    parts = [(n, i.bone) for n, i in Rigs[WHICH].Parts.items()]
+    centre = {n: np.array([*Rigs[WHICH].Parts[n].center.values()]) for n, _ in parts}
 
     def diff(mats, only=None):
         """largest difference in studs between what is on screen and the given matrices (bone -> 4x4)"""
@@ -179,28 +168,50 @@ def one_gun():
     run(1)
     S.SwayAmount = S.JiggleAmount = 1
     effects(); jiggle(gunpart, anim)
+    if WHICH == 'AR15':
+        suppressor(at, diff, lib)
 
 
-def effects():
+def effects(Effect='Effect', Muzzle='Muzzle'):
     """two frames of fire, two of dying gas, different every time, at the muzzle, turned to the eye, then smoke from the barrel"""
     fl = lambda: [[*q.values()] for q in g.flames().values()]
-    E = g.Rigs[WHICH].Effect; tiles = []; sizes = []; n0 = g.emitted
+    E = Rigs[WHICH][Effect]; tiles = []; sizes = []; n0 = g.emitted
     run(1.5); idle = g.emitted - n0
     for i in range(4):
         g.press('MouseButton1'); seen = []
         for k in range(8):
-            run(1 / 60); f = fl(); seen.append(all(q[0] for q in f)); 
+            run(1 / 60); f = fl(); seen.append(bool(f)); 
             if k == 0:
                 g.release('MouseButton1')
-                m = np.array([*g.partPose('Muzzle').values()][:3]); eye = np.array([*g.cameraPose().values()][:3])
-                far = max(np.linalg.norm(np.array(q[1:4]) - m) / q[7] for q in f)
-                star = np.array(f[0][4:7]) @ (eye - m) / np.linalg.norm(eye - m)
-                tiles.append(f[0][8]); sizes.append(f[0][7]); lit = g.muzzleLight(); count = len(f)
+                m = np.array([*g.partPose(Muzzle).values()][:3]); eye = np.array([*g.cameraPose().values()][:3])
+                far = max(np.linalg.norm(np.array(q[:3]) - m) / q[6] for q in f)
+                star = np.array(f[0][3:6]) @ (eye - m) / np.linalg.norm(eye - m)
+                tiles.append(f[0][7]); sizes.append(f[0][6]); lit = g.muzzleLight(); count = len(f)
         run(.5)
     ok('flames: four frames long, at the muzzle, facing the eye', seen == [True] * 4 + [False] * 4 and far < .6 and star > .99 and count == 1 + len(E.jets), f'{sum(seen)} frames, {count} pictures, light {lit:.1f}')
     ok('no two flames alike', len(set(tiles)) > 1 and len({round(x, 3) for x in sizes}) == 4, f'pictures {[int(t) for t in tiles]}, sizes {[round(x, 2) for x in sizes]}')
     ok('light is out again, nothing smokes for ever', g.muzzleLight() == 0 and idle == 0 and (run(2) is not None) and (lambda a: (run(1), g.emitted - a)[1])(g.emitted) == 0)
-    ok('pictures are loaded before the first shot', g.preloaded == 3)
+    ok('pictures are loaded before the first shot', g.preloaded > 40, f'{g.preloaded} pictures')
+
+
+def suppressor(at, diff, lib):
+    """off and on again: the part, the muzzle, the flash and the sound"""
+    S.SwayAmount = S.JiggleAmount = 0; vis = lambda: g.partClear('AR15_Suppressor') == 0
+    sound = lambda: (g.press('MouseButton1'), run(1 / 60), g.release('MouseButton1'), [q for q in ([*x.values()] for x in g.sounds.values()) if '136180792124884' in str(q[1])][-1], run(.5))[3]
+    run(2); a = sound(); before = vis()
+    for clip, change in (('SuppressorOff', 1.98), ('SuppressorOn', .32)):
+        tap('T'); t = 1 / 60; w = 0; n = g.shots; seen = []
+        g.press('MouseButton1')
+        for stop in np.arange(.2, lib[clip].dur - .15, .15):
+            run(stop - t); t = stop; w = max(w, diff(at(clip, t))); seen.append((t, vis()))
+        g.release('MouseButton1')
+        ok(f'{clip}: every part where Blender has it, no shots meanwhile', w < .02 and g.shots == n, f'largest difference {w:.5f} studs')
+        ok('  it disappears and appears out of sight', all(v == ((q < change) == (clip == 'SuppressorOff')) for q, v in seen if abs(q - change) > .05), f'at {change} s')
+        run(1.2)
+        if clip == 'SuppressorOff':
+            b = sound(); g.press('MouseButton2'); run(1.5); g.release('MouseButton2'); run(1); S.SwayAmount = S.JiggleAmount = 1; effects('BareEffect', 'MuzzleBare'); S.SwayAmount = S.JiggleAmount = 0; run(1)
+    c = sound()
+    ok('with the suppressor quiet, without it loud', before and vis() and a[2] == c[2] and b[2] > 2 * a[2], f'volume {a[2]} / {b[2]}, sounds {a[1]} / {b[1]}')
 
 
 def jiggle(gunpart, anim):

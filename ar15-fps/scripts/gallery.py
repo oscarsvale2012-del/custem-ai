@@ -7,6 +7,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 PLAN = [('PULL OUT', 'Equip', None, 1, 0), ('IDLE', 'Idle', 2.0, 1, 0), ('WALK', 'Walk', 2.3, 1, 1.35), ('RUN', 'Run', 2.2, 1, 3.1), ('SPRINT', 'Sprint', 2.47, 1, 5.2),
         ('FIRE + RECOIL', 'Fire', None, 3, 0), ('AIM IN', 'AimIn', None, 1, 0), ('AIMING', 'AimIdle', 1.0, 1, 0), ('AIMED SHOT + RECOIL', 'AimFire', None, 3, 0), ('AIM OUT', 'AimOut', None, 1, 0),
         ('RELOAD', 'Reload', None, 1, 0), ('RELOAD, EMPTY MAGAZINE', 'ReloadEmpty', None, 1, 0)]
+if os.environ.get('GUN') != 'deagle':
+    PLAN += [('SUPPRESSOR OFF', 'SuppressorOff', None, 1, 0), ('SUPPRESSOR ON', 'SuppressorOn', None, 1, 0)]
+if os.environ.get('ONLY'):                 # only these clips, in this order: ONLY=AimIn,AimIdle
+    PLAN = [next(p for p in PLAN if p[1] == q) for q in os.environ['ONLY'].split(',')]
 
 
 LEAD, TAIL = 10, 56      # frames before the first and after the third shot
