@@ -284,7 +284,21 @@ def suppressor():
     s -= union(fl)
     s -= union([rot(box(-14, 14, y0 - 1, y0 + 5, 11.1, 16), (0, 0, 0), 'y', a) for a in range(0, 360, 60)])
     s -= union([cy(1.5, y0 + 193.4, y0 + 200, 13.4 * math.cos(a), 13.4 * math.sin(a), seg=20) for a in np.arange(6) * math.pi / 3])
-    add('Suppressor', s, 'cerakote', tex='Handguard')
+    # hollow at the back: it slides over the flash hider and locks with three lugs
+    s -= rev([(0, y0 - 1), (10.6, y0 - 1), (10.1, y0 + 1.2), (10.1, y0 + 9), (12.6, y0 + 11), (12.6, y0 + 54), (4.4, y0 + 58), (0, y0 + 58)], 'y', seg=48)
+    s += union([rot(box(-2.2, 2.2, y0 + 4.5, y0 + 7.5, 9.2, 11.0), (0, 0, 0), 'y', a) for a in (0, 120, 240)])
+    s -= cy(4.4, y0 + 40, y0 + 160)
+    add('Suppressor', s, 'cerakote', 'Suppressor', 'Handguard')
+
+
+def muzzle():
+    """flash hider under the suppressor: collar with lug grooves, wrench flats, five long slots, open cone at the front"""
+    y0 = 391
+    h = rev([(0, y0), (9.0, y0), (9.0, y0 + 1), (9.6, y0 + 1.6), (9.6, y0 + 4.2), (8.5, y0 + 5.0), (8.5, y0 + 9.4), (9.6, y0 + 10.4), (9.6, y0 + 48.6), (9.0, y0 + 49.6), (7.6, y0 + 49.6), (3.4, y0 + 16), (3.4, y0 + 8), (0, y0 + 8)], 'y', seg=60)
+    h -= union([rot(side(rrect(y0 + 19, y0 + 44, -1.75, 1.75, 1.7, 16), 4, 12), (0, 0, 0), 'y', a) for a in (0, -45, -90, -135, -180)])     # closed underneath, so that it does not stir up dust
+    h -= both(box(8.6, 12, y0 + 11.5, y0 + 17, -12, 12))
+    h -= union([rot(box(-2.4, 2.4, y0 - 1, y0 + 5.4, 8.4, 11), (0, 0, 0), 'y', a) for a in (0, 120, 240)])
+    add('FlashHider', h, 'phos', 'Muzzle', 'Handguard')
 
 
 FG = (0, 214, -45.5)                    # hinge of the folding grip
@@ -386,7 +400,7 @@ def magazine():
 def build():
     PARTS.clear()
     from sight import sight
-    for f in (upper, bolt, lower, buffer_stock, grip, handguard, suppressor, foregrip, magazine, sight):
+    for f in (upper, bolt, lower, buffer_stock, grip, handguard, suppressor, foregrip, magazine, sight, muzzle):
         f()
     return PARTS
 

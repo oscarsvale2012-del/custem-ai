@@ -6,7 +6,9 @@ rifle = mats.SRC                                          # the gun to build: en
 
 NAMES = {('Gun', 'Receiver'): 'AR15_Receiver', ('DustCover', 'Receiver'): 'AR15_DustCover', ('Bolt', 'Receiver'): 'AR15_Bolt', ('Charge', 'Receiver'): 'AR15_ChargingHandle',
          ('Selector', 'Receiver'): 'AR15_Selector', ('Trigger', 'Receiver'): 'AR15_Trigger', ('MagRelease', 'Receiver'): 'AR15_MagRelease', ('BoltCatch', 'Receiver'): 'AR15_BoltCatch',
-         ('Gun', 'Handguard'): 'AR15_Handguard', ('Gun', 'Furniture'): 'AR15_Furniture', ('Foregrip', 'Furniture'): 'AR15_Foregrip', ('Mag', 'Magazine'): 'AR15_Magazine', ('Gun', 'Sight'): 'AR15_Sight'}
+         ('Gun', 'Handguard'): 'AR15_Handguard', ('Gun', 'Furniture'): 'AR15_Furniture', ('Foregrip', 'Furniture'): 'AR15_Foregrip', ('Mag', 'Magazine'): 'AR15_Magazine', ('Gun', 'Sight'): 'AR15_Sight',
+         ('Suppressor', 'Handguard'): 'AR15_Suppressor', ('Muzzle', 'Handguard'): 'AR15_FlashHider'}
+COVERS = {'AR15_Suppressor': 'AR15_FlashHider'}                # comes off in the game, so what is under it needs its own share of the texture
 
 
 NAMES = getattr(rifle, 'NAMES', NAMES)
@@ -26,7 +28,7 @@ def make(collection=None):
     """solids -> one object per moving part, unwrapped per texture set"""
     groups = {}
     for n, m, mt, bone, tex, ang in rifle.build():
-        key = {'Suppressor': 'AR15_Suppressor', 'SightLens': 'AR15_SightGlass'}.get(n) or NAMES[(bone, tex)]
+        key = {'SightLens': 'AR15_SightGlass'}.get(n) or NAMES[(bone, tex)]
         if mt not in bpy.data.materials:
             bpy.data.materials.new('glass') if mt == 'glass' else mats.surface(mt)
         o = kit.to_blender(n, m, bpy.data.materials[mt], ang=ang)
@@ -39,7 +41,7 @@ def make(collection=None):
             bpy.ops.object.join()
         o = bpy.context.view_layer.objects.active
         o.name = o.data.name = key
-        o['bone'], o['set'] = L[0][1], L[0][2] if key != 'AR15_SightGlass' else 'Glass'
+        o['bone'], o['set'] = {'Muzzle': 'Gun'}.get(L[0][1], L[0][1]), L[0][2] if key != 'AR15_SightGlass' else 'Glass'
         o.modifiers.new('t', 'TRIANGULATE')
         bpy.ops.object.modifier_apply(modifier='t')
         w = o.modifiers.new('w', 'WEIGHTED_NORMAL')
@@ -49,7 +51,7 @@ def make(collection=None):
     everything = [o for o in out.values()]
     for s in sorted({o['set'] for o in out.values()}):
         mine = [o for o in out.values() if o['set'] == s]
-        unwrap(mine, blockers=mine if s in ALONE else None if s == 'Glass' else everything)
+        unwrap(mine, blockers=mine if s in ALONE else None if s == 'Glass' else [o for o in everything if o.name not in COVERS])
     return out
 
 
@@ -137,6 +139,8 @@ def bake(objs, set_, out, size, samples=8, hide=()):
     sc.render.bake.margin = max(4, size // 256)
     sc.render.bake.margin_type = 'EXTEND'
     ms = {s.material for o in objs for s in o.material_slots}
+    under = [o for o in objs if o.name in COVERS.values()]
+    groups = [([o for o in objs if o not in under], under), (under, [o for o in objs if o.name in COVERS])] if under else [(objs, [])]
     for o in hide:
         o.hide_render = True
     from PIL import Image, ImageFilter
@@ -152,8 +156,11 @@ def bake(objs, set_, out, size, samples=8, hide=()):
             n.name = 'BAKE'
             n.image = i
             nt.nodes.active = n
-        op(objs)
-        bpy.ops.object.bake(type='NORMAL' if ch == 'normal' else 'EMIT', use_clear=True)
+        for g, (mine, off) in enumerate(groups):
+            for o in objs:
+                o.hide_render = o in off
+            op(mine)
+            bpy.ops.object.bake(type='NORMAL' if ch == 'normal' else 'EMIT', use_clear=g == 0)
         p = f'{out}/{set_}_{ch}.png'
         i.filepath_raw = p
         i.file_format = 'PNG'
@@ -170,7 +177,7 @@ def bake(objs, set_, out, size, samples=8, hide=()):
             os.remove(p)
         print(f'  {set_} {ch} {time.time() - t:.1f}s', flush=True)
     os.remove(f'{out}/{set_}_mask.png')
-    for o in hide:
+    for o in [*hide, *objs]:
         o.hide_render = False
 
 

@@ -23,6 +23,8 @@ CHARGE = np.array([.076, .400, -.112, 17.0, -50.0, -5.0])   # held out, muzzle u
 FORE = np.array([0, 238, -120.]) * .001                   # points the left hand holds, in gun space
 MAGP = np.array([-3, -30, -168.]) * .001
 HANDLE = np.array([-50, -204, 30.]) * .001               # left side of the charging handle
+SUPP = np.array([.235, .105, -.300, 24.0, -24.0, 54.0])     # held close, the end of the barrel brought back to the left hand
+SUPG = np.array([-16, 486, -24.]) * .001                   # where the hand closes around the suppressor
 CATCH = np.array([-30, -78, -26.]) * .001
 R_HAND = np.array([15, -186, -114.]) * .001
 SHO_R, SHO_L = np.array([.215, .02, -.42]), np.array([-.105, .50, -.860])
@@ -183,6 +185,7 @@ class Clip:
         s.left = None                          # [(time, space, point, arc)]
         s.sh_l = None                          # moving shoulder for the left arm
         s.mag = np.zeros((s.n, 6))             # magazine offset from seated, gun space (m, deg)
+        s.sup = np.zeros((s.n, 6))             # suppressor offset from its place on the barrel; the middle angle is how far it is turned
         s.fold = np.zeros(s.n)                 # 1 = folding grip closed
         s.bolt = np.zeros(s.n)                 # metres back
         s.charge = np.zeros(s.n)               # charging handle, metres back
@@ -423,6 +426,52 @@ def reload(empty=False):
     return weigh(k, .7, 82)
 
 
+D3 = lambda x, y, z, p=0, r=0, w=0: np.array([x * .001, y * .001, z * .001, p, r, w])
+
+
+def suppressor(on):
+    """the right hand pulls the rifle in and brings the muzzle back; the left hand turns the suppressor in two pulls and draws it off, or
+    fetches it from the belt, feels for the end of the barrel, pushes it home and turns it tight"""
+    k = Clip('SuppressorOn' if on else 'SuppressorOff', 3.20 if on else 2.95)
+    t, end = k.t, k.dur
+    S = SUPP
+    g, c = human(t, 1.2, 2.1, 105 if on else 101)
+    H = lambda t0, amp, f, d: hit(t, t0, amp, f, d)
+    if not on:
+        grab, one, two, off, away, back = .56, .66, 1.06, 1.46, 1.98, 2.46
+        tgt = keys(t, [(0, HIP), (.08, HIP + [0, .002, -.005, -.8, 1.5, 0]), (.46, S + [0, 0, .006, 2, 2, 0]), (.62, S), (.84, S + [.004, .004, .002, .5, -3.5, -1]), (1.02, S), (1.24, S + [.004, .004, .002, .5, -3.0, -1]), (1.42, S), (1.60, S + [.004, -.014, .002, 1.5, 2, 1.5]), (1.86, S + [0, -.004, .004, 1, 1, .5]),
+                       (2.36, HIP + [0, -.012, -.004, .5, 3, .8]), (2.56, HIP + [0, .002, -.003, -.7, 0, 0]), (end, HIP)])
+        k.sup = keys(t, [(0, D3(0, 0, 0)), (one, D3(0, 0, 0)), (one + .20, D3(0, 0, 0, 0, -100)), (two, D3(0, 0, 0, 0, -100)), (two + .20, D3(0, 0, 0, 0, -200)), (off - .06, D3(0, 0, 0, 0, -200)), (off + .02, D3(0, 24, 0, 0, -200)), (off + .11, D3(0, 72, -3, 0, -204)),
+                         (off + .24, D3(-50, 84, -90, -14, -212, 10)), (off + .42, D3(-190, 0, -330, -42, -226, 26)), (away, D3(-250, -80, -560, -60, -236, 34)), (end, D3(-250, -80, -560, -60, -236, 34))])
+        turn = lambda a: SUPG + [.010 * a, 0, -.004 * a]                                             # the fist rolls around the tube while it turns
+        k.left = [(0, 'gun', FORE, 0), (.10, 'gun', FORE, 0), (grab - .05, 'gun', turn(-1) + [-.010, .004, -.010], .8), (grab, 'gun', turn(-1), 0), (one, 'gun', turn(-1), 0), (one + .20, 'gun', turn(1), 0), (one + .27, 'gun', turn(1) + [-.004, 0, -.016], 0),
+                  (two - .06, 'gun', turn(-1) + [-.006, 0, -.012], 0), (two, 'gun', turn(-1), 0), (two + .20, 'gun', turn(1), 0), (off - .06, 'gun', turn(1), 0), (off - .02, 'supp', turn(1), 0), (away, 'supp', turn(1), 0), (away + .20, "cam", (-.30, .30, -.62), 0), (back, 'gun', FORE, .6), (end, 'gun', FORE, 0)]
+        k.g = spring(tgt, 4.3, .50, .45) + g * keys(t, [(0, .8), (.35, 1.4), (2.0, 1.5), (end - .3, .9), (end, .8)]) * mj(t / .15)[:, None]
+        k.g += H(grab, [.002, .001, -.003, -1.2, 1.6, -.9], 7, 10) + H(one + .02, [.001, 0, .002, .6, -2.4, .7], 8, 11) + H(two + .02, [.001, 0, .001, .4, -1.8, .5], 8, 11)
+        k.g += H(off + .03, [0, -.006, .005, 2.2, 1.0, .6], 4.2, 6) + H(back, [0, .003, .002, .9, -1.7, .6], 8, 11) + H(back + .10, [.001, -.006, .003, 1.2, 1.2, -.5], 5.6, 8)
+        k.events = dict(cloth=.10, sup_grab=grab, sup_turn=one, sup_turn2=two, sup_off=off, sup_away=away, grab=back)
+        look = [(0, np.zeros(6)), (.42, [0, 0, 0, -1.8, 2.0, 3.6]), (1.45, [0, 0, 0, -2.2, 1.6, 3.8]), (1.90, [0, 0, -.002, -3.4, 1.0, 2.2]), (2.45, [0, 0, 0, -.6, .3, .2]), (2.70, np.zeros(6)), (end, np.zeros(6))]
+    else:
+        show, touch, home, one, two, back = .66, 1.02, 1.24, 1.40, 1.80, 2.70
+        tgt = keys(t, [(0, HIP), (.08, HIP + [0, .002, -.005, -.8, 1.5, 0]), (.50, S + [0, 0, .006, 2, 2, 0]), (.78, S), (1.10, S + [0, -.003, .001, .4, .5, .5]), (home, S + [.002, -.012, .002, .8, 1, .8]), (1.38, S), (1.60, S + [-.003, .002, .003, .6, 3.5, .6]), (1.78, S), (2.00, S + [-.003, .002, .003, .6, 3.0, .6]), (2.16, S), (2.28, S + [0, .010, 0, -.6, -.5, -.5]),
+                       (2.62, HIP + [0, -.012, -.004, .5, 3, .8]), (2.82, HIP + [0, .002, -.003, -.7, 0, 0]), (end, HIP)])
+        k.sup = keys(t, [(0, D3(-250, -80, -560, -60, -236, 34)), (.30, D3(-250, -80, -560, -60, -236, 34)), (show, D3(-150, 30, -260, -34, -222, 22)), (.86, D3(-34, 98, -44, -8, -208, 6)), (touch - .03, D3(-5, 60, -4, -3, -203, 2)), (touch + .05, D3(3, 62, 3, 2, -201, -1)), (touch + .12, D3(0, 52, 0, 0, -200)),
+                         (home, D3(0, 0, 0, 0, -200)), (one, D3(0, 0, 0, 0, -200)), (one + .20, D3(0, 0, 0, 0, -100)), (two, D3(0, 0, 0, 0, -100)), (two + .20, D3(0, 0, 0)), (end, D3(0, 0, 0))])
+        free = ((t > show - .1) & (t < touch)).astype(float)
+        from scipy.ndimage import gaussian_filter1d as gf
+        k.sup += drift(t, [.0018, .0014, .0018, 1.4, .8, 1.4], ((1.5, 4, .5), (7, 11, .22)), 107) * gf(free, 5)[:, None]
+        turn = lambda a: SUPG + [.010 * a, 0, -.004 * a]
+        k.left = [(0, 'gun', FORE, 0), (.08, 'gun', FORE, 0), (.34, 'cam', (-.30, .30, -.62), 0), (.44, 'supp', turn(1), 0), (home, 'supp', turn(1), 0), (home + .06, 'gun', turn(1), 0), (one, 'gun', turn(1), 0), (one + .20, 'gun', turn(-1), 0), (one + .27, 'gun', turn(-1) + [-.006, 0, -.016], 0),
+                  (two - .06, 'gun', turn(1) + [-.004, 0, -.012], 0), (two, 'gun', turn(1), 0), (two + .20, 'gun', turn(-1), 0), (2.26, 'gun', turn(-1), 0), (back, 'gun', FORE, .6), (end, 'gun', FORE, 0)]
+        k.g = spring(tgt, 4.3, .50, .45) + g * keys(t, [(0, .8), (.35, 1.5), (2.2, 1.3), (end - .3, .9), (end, .8)]) * mj(t / .15)[:, None]
+        k.g += H(touch, [.0012, -.002, .0010, .6, 1.2, -.8], 9, 12) + H(home, [0, -.007, .003, 1.6, 1.2, .8], 6.5, 9) + H(one + .02, [-.001, 0, .002, .5, 2.2, -.6], 8, 11) + H(two + .16, [-.001, 0, .003, .9, 2.8, -.8], 8, 11)
+        k.g += H(2.24, [0, .005, 0, -.8, -.6, 0], 7, 10) + H(back, [0, .003, .002, .9, -1.7, .6], 8, 11) + H(back + .10, [.001, -.006, .003, 1.2, 1.2, -.5], 5.6, 8)
+        k.events = dict(cloth=.10, sup_show=.32, sup_touch=touch, sup_seat=home, sup_turn=one, sup_turn2=two, grab=back)
+        look = [(0, np.zeros(6)), (.40, [0, 0, -.002, -3.2, 1.0, 1.6]), (.80, [0, 0, 0, -2.2, 1.6, 3.6]), (2.10, [0, 0, 0, -1.9, 1.8, 3.8]), (2.70, [0, 0, 0, -.5, .3, .2]), (2.95, np.zeros(6)), (end, np.zeros(6))]
+    k.c = spring(keys(t, look), 2.3, .70) + c * mj(t / .15)[:, None] + H(back + .10, [0, .001, .0004, .5, -.45, .15], 6.5, 8)
+    return weigh(k, .7, 102)
+
+
 def finish(k):
     """actions that hand over to Idle or AimIdle start and end exactly on its first frame"""
     if k.loop or k.name.endswith('Fire'):
@@ -448,7 +497,7 @@ def library():
     for f in (idle, aim_idle, walk, run, sprint):
         k = f()
         LIB[k.name] = k
-    for k in (equip(), aim_in(), aim_out(), fire(), fire(True), reload(), reload(True)):
+    for k in (equip(), aim_in(), aim_out(), fire(), fire(True), reload(), reload(True), *((suppressor(False), suppressor(True)) if 'Suppressor' in MOVING else ())):
         LIB[k.name] = finish(k)
     return LIB
 
@@ -458,7 +507,7 @@ FOLD_DEG = -(90 + FORE_TILT)
 FG = np.array(FG_) * .001
 
 
-MOVING = ('Mag', 'Bolt', 'Charge', 'Trigger', 'Selector', 'MagRelease', 'BoltCatch', 'DustCover', 'Foregrip')      # parts that ride on the gun
+MOVING = ('Mag', 'Bolt', 'Charge', 'Trigger', 'Selector', 'MagRelease', 'BoltCatch', 'DustCover', 'Foregrip', 'Suppressor')      # parts that ride on the gun
 
 
 def catch_matrix(c):
@@ -479,6 +528,8 @@ def left_point(k, i, G):
     sp = {'gun': G, 'bolt': G @ M4(t=(0, -k.bolt[i], 0)), 'charge': G @ M4(t=(0, -k.charge[i], 0)), 'mag': Mg, 'cam': np.eye(4)}
     if 'Foregrip' in MOVING:
         sp['fold'] = G @ fold_matrix(k.fold[i]) @ M4(t=FG)
+    if 'Suppressor' in MOVING:                                                                   # the hand carries it but does not turn with it
+        sp['supp'] = G @ sup_matrix(k.sup[i] * [1, 1, 1, 1, 0, 1])
     P = lambda q: (sp[q[1]] @ np.r_[q[2], 1])[:3]
     L = k.left or [(0, 'gun', FORE, 0)]
     if t <= L[0][0]:
@@ -495,17 +546,27 @@ def left_point(k, i, G):
 MC = np.array([0, -45, -80.]) * .001
 
 
+SC = np.array([0, 490, 0.]) * .001
+
+
+def sup_matrix(m):
+    return M4(t=m[:3]) @ about(SC, R3(m[3], m[4], m[5]))
+
+
 def mag_matrix(m):
     return M4(t=m[:3]) @ about(MC, R3(m[3], m[4], m[5]))
 
 
 # joints for the armature
 PIVOT = {'CameraBone': (0, 0, 0), 'Gun': PIV, 'Right Arm': (0, r6arms.L * .00025, 0), 'Left Arm': (0, r6arms.L * .00025, 0), 'Mag': MC, 'Bolt': (0, -.09, 0), 'Charge': (0, -.185, .019), 'Trigger': (0, -.112, -.046),
-         'Selector': (0, -.1475, -.0366), 'MagRelease': (0, -.084, -.040), 'BoltCatch': (-.017, -.077, -.029), 'DustCover': (.0174, -.052, -.0086), 'Foregrip': FG}
+         'Selector': (0, -.1475, -.0366), 'MagRelease': (0, -.084, -.040), 'BoltCatch': (-.017, -.077, -.029), 'DustCover': (.0174, -.052, -.0086), 'Foregrip': FG, 'Suppressor': SC}
 PREFIX, FLASH_PART, PORT, CASE = 'AR15_', 'AR15_Suppressor', (.018, -.052, -.008), (1.0, 1.0)      # case size against 5.56
 # what a shot gives off (sizes in metres). front: the star around the muzzle, jets: tongues of fire (place from the muzzle, direction, length of the picture),
 # cover: how thick the smoke is, wisps: smoke that keeps rising from the barrel after the last shot
 EFFECT = dict(light=2.0, power=4.5, front=.20, jets=[((0, 0, 0), (0, 1, 0), .34)], smoke=4, port_smoke=1, sparks=(2, 6), spark_power=60, wisps=9, cover=.80, smoke_colour=(.74, .75, .76))
+# without the suppressor: a big star, a long tongue ahead and three through the slots of the flash hider
+BARE_PART = 'AR15_FlashHider'
+BARE_EFFECT = dict(light=4.2, power=11.0, front=.36, jets=[((0, -.01, 0), (0, 1, 0), .52), ((.004, -.018, .004), (.80, .42, .30), .24), ((-.004, -.018, .004), (-.80, .42, .30), .24), ((0, -.018, .006), (0, .45, .85), .22)], smoke=4, port_smoke=1, sparks=(6, 14), wisps=6, cover=.62)
 WEAPON, AIM_DIR = 'AR15', (0, 1, 0)                   # the line of sight in gun space
 FOCUS = (14.0, 14.0)                                    # metres, from the hip and aiming
 
@@ -577,6 +638,8 @@ def solve(k):
                 out[b][i] = g
         if 'Foregrip' in out:
             out['Foregrip'][i] = g @ fold_matrix(k.fold[i]) @ about(FG, R3(play[i, 1] * LOOSE['Foregrip'][1], play[i, 0] * LOOSE['Foregrip'][1] * .6, 0))
+        if 'Suppressor' in out:
+            out['Suppressor'][i] = g @ sup_matrix(k.sup[i])
         if hasattr(k, 'ham'):
             out['Hammer'][i] = g @ about(HAMMER_AT, R3(-HAMMER_DEG * k.ham[i], 0, 0))
         gr = g[:3, :3]
@@ -632,7 +695,7 @@ def showreel():
         segs.append((name, t, d))
         t += d
     k = Clip('Showreel', t)
-    fields = ('g', 'c', 'mag', 'fold', 'bolt', 'charge', 'trig', 'rel', 'catch', 'ads', 'lfree', 'lcam') + (('ham',) if 'Hammer' in MOVING else ())
+    fields = ('g', 'c', 'mag', 'sup', 'fold', 'bolt', 'charge', 'trig', 'rel', 'catch', 'ads', 'lfree', 'lcam') + (('ham',) if 'Hammer' in MOVING else ())
     data = {f: np.zeros_like(getattr(k, f), float) for f in fields}
     v = np.zeros(k.n)
     lp = np.zeros((k.n, 3))
@@ -691,7 +754,7 @@ def report():
     for k in [*L.values(), S]:
         m = solve(k)
         # how far each part travels per frame, measured at its own joint
-        J_ = {'Foregrip': FG, 'Gun': PIV, 'Mag': MC}
+        J_ = {'Foregrip': FG, 'Gun': PIV, 'Mag': MC, 'Suppressor': SC}
         st = {b: np.abs(np.diff((m[b] @ np.r_[J_.get(b, np.zeros(3)), 1])[:, :3], axis=0)).max(1) for b in m}
         wb = max(st, key=lambda b: st[b].max())
         jump = st[wb].max() * 1000
