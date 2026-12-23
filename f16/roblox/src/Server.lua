@@ -16,13 +16,26 @@ local eye = chest * Pose.TorsoFromEye:Inverse()
 
 ------------------------------------------------------------------ the jet
 local blocks = {}
-local model = Jet.Find({ workspace, ReplicatedStorage, ServerStorage })
-if model then
-	blocks = Jet.Fit(model, eye) or {}
+local PLACES = { workspace, ReplicatedStorage, ServerStorage }
+local models = Jet.Find(PLACES)
+if #models == 0 and #Settings.Models > 0 then
+	Jet.Load(Settings.Models, ServerStorage)
+	models = Jet.Find(PLACES)
+end
+if #models > 0 then
+	local jet = Instance.new("Model")
+	jet.Name = "F16_Jet"
+	for _, model in ipairs(models) do
+		for name, p in pairs(Jet.Fit(model, eye) or {}) do
+			blocks[name] = p
+			p.Parent = jet
+		end
+		if not model:FindFirstChildWhichIsA("BasePart", true) then
+			model:Destroy() -- only the empty shell is left
+		end
+	end
 	Jet.Look(blocks)
-	model.Parent = workspace
-	model.Name = "F16"
-	model.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
+	jet.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 	for name in pairs(Rig.Suit) do
 		if blocks[name] then
 			blocks[name].Transparency = 1 -- only copies of these are shown, on the rig
@@ -33,6 +46,8 @@ if model then
 	if plain then
 		plain:Destroy()
 	end
+	jet.Parent = workspace
+	jet:SetAttribute("Ready", true)
 else
 	warn("F-16: import F16_Models.glb first (Avatar tab, Import 3D). Until then you sit in a plain one.")
 end
@@ -81,12 +96,29 @@ end
 
 prompt.Triggered:Connect(getIn)
 
+------------------------------------------------------------------ the pilot fires: everybody else sees it too
+local weapon = folder:WaitForChild("Weapon")
+local lastMissile = 0
+weapon.OnServerEvent:Connect(function(player, kind, value)
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or seat.Occupant ~= humanoid then
+		return -- only the pilot
+	end
+	if kind == "Gun" then
+		weapon:FireAllClients(player, "Gun", value == true)
+	elseif kind == "Missile" and type(value) == "string" and #value < 12 and os.clock() - lastMissile > 0.4 then
+		lastMissile = os.clock()
+		weapon:FireAllClients(player, "Missile", value)
+	end
+end)
+
 seat:GetPropertyChangedSignal("Occupant"):Connect(function()
 	if seat.Occupant or not inside then
 		return
 	end
 	local character = inside
 	inside = nil
+	weapon:FireAllClients(nil, "Gun", false)
 	prompt.Enabled = true
 	pilot.Parent = folder
 	if character.Parent then

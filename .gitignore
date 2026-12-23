@@ -16,3 +16,5 @@ download/
 .testdata-account/
 .testdata-bridge/
 .testdata-team/
+ar15-fps/scripts/to_binary/target/
+__pycache__/

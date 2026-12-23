@@ -190,7 +190,7 @@ def duct():
     for s in S: q = F.duct(s); q = q[:, [0, 2]]; q = np.roll(q, -int(np.argmin(np.abs(np.arctan2(q[:, 1] - q[:, 1].mean(), q[:, 0]) - np.pi / 2))), 0); Lp.append(np.hypot(*np.diff(np.r_[q, q[:1]], axis=0).T).sum())
     at = lambda s, c: (s, float(np.interp(s, S, Lp)) * c); k.to = at; R = lambda s, a=.0, b=1., rv=1: (k.line([(s, a + (b - a) * i / 50) for i in range(51)]), rv and k.rivets([(s + .014, a + (b - a) * i / 50) for i in range(51)], .036))
     R(4.44); R(5.05); R(5.70); R(6.35); [R(s) for s in (8.95, 9.75, 10.5, 11.3, 12.1)]; [k.line([(4.44, c), (12.9, c)]) or k.rivets([(4.44, c), (12.9, c)], .036, off=.013) for c in (.27, .73)]; k.line([(4.44, .5), (6.35, .5)])
-    k.box(6.42, .505, 7.05, .575, r=.02, screws=0, mm=3.5); k.box(6.42, .425, 7.05, .495, r=.02, screws=0, mm=3.5)                                                                                                             # nose wheel door halves
+    k.box(5.25, .452, 6.65, .548, r=.02, screws=0, mm=3.5)                                                                                                             # nose wheel door
     for g in (0, 1): f = (lambda c: c) if g else (lambda c: 1 - c); a, b = sorted((f(.53), f(.70))); k.box(7.30, a, 8.78, b, r=.05, screws=0, mm=4); k.box(7.40, a + .02, 8.68, b - .02, r=.05, screws=.05); [k.box(s0, min(f(.60), f(.70)), s1, max(f(.60), f(.70)), r=.04) for s0, s1 in ((5.1, 5.65), (5.75, 6.3), (9.02, 9.68), (9.82, 10.4))]; [k.box(s0, min(f(.76), f(.86)), s1, max(f(.76), f(.86)), r=.04) for s0, s1 in ((4.5, 5.0), (5.12, 5.62), (6.45, 7.2), (7.35, 8.1), (8.2, 8.9))]
     k.box(9.85, .44, 10.45, .56, r=.05); k.box(10.6, .43, 11.25, .57, r=.05); D = (47, 50, 53)
     for g, c in ((1, .735), (0, .265)):

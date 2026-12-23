@@ -21,8 +21,9 @@ def cockpit(part):
 NOZ = ('petal', 'petal_rib', 'noz_ring', 'noz_seal', 'noz_in', 'noz_back', 'flameholder')
 def nozzle(o): return base(o) in NOZ or (base(o) == 'rod' and 'flameholder' in mats(o))
 GROUPS = {  # name: (objects, picture size, most triangles, only what can be seen from the cockpit, search distance in metres)
-    'Cockpit_FrontLeft': (lambda: cockpit('front_l'), 2048, 15000, 1, .003), 'Cockpit_FrontMiddle': (lambda: cockpit('front_m'), 2048, 17000, 1, .003), 'Cockpit_FrontRight': (lambda: cockpit('front_r'), 2048, 15000, 1, .003), 'Cockpit_SideLeft': (lambda: cockpit('side_l'), 2048, 17000, 1, .003), 'Cockpit_SideRight': (lambda: cockpit('side_r'), 2048, 17000, 1, .003), 'Cockpit_Tub': (lambda: cockpit('tub'), 2048, 15000, 1, .004),
-    'Jet_Parts': (lambda: [o for o in solid(col('Jet')) if not base(o).startswith(SKINS) and not nozzle(o)], 2048, 12000, 0, .006), 'Jet_Nozzle': (lambda: [o for o in solid(col('Jet')) if nozzle(o)], 1024, 6000, 0, .006),
+    'Cockpit_FrontLeft': (lambda: cockpit('front_l'), 2048, 15000, 1, .003), 'Cockpit_FrontMiddle': (lambda: cockpit('front_m'), 2048, 17000, 1, .003), 'Cockpit_FrontRight': (lambda: cockpit('front_r'), 2048, 15000, 1, .003), 'Cockpit_SideLeft': (lambda: cockpit('side_l'), 2048, 15500, 1, .003), 'Cockpit_SideRight': (lambda: cockpit('side_r'), 2048, 15500, 1, .003), 'Cockpit_Tub': (lambda: cockpit('tub'), 2048, 15000, 1, .004),
+    'Jet_Parts': (lambda: [o for o in solid(col('Jet')) if (base(o) == 'duct_in' or not base(o).startswith(SKINS)) and not nozzle(o)], 2048, 12000, 0, .014), 'Jet_Nozzle': (lambda: [o for o in solid(col('Jet')) if nozzle(o)], 1024, 6000, 0, .006),
+    'Gear_Nose': (lambda: solid(col('GearNose')), 1024, 9000, 0, .006), 'Gear_Right': (lambda: solid(col('GearRight')), 1024, 9500, 0, .006), 'Gear_Left': (lambda: solid(col('GearLeft')), 1024, 9500, 0, .006), 'Gear_Wheel': (lambda: solid(col('GearWheel')), 1024, 11000, 0, .004), 'Gear_Wells': (lambda: solid(col('GearWells')), 1024, 3500, 0, .006),
     'Gun_Barrels': (lambda: [o for o in solid(col('Gun')) if o.parent], 1024, 2600, 0, .002), 'Gun_Tray': (lambda: [o for o in solid(col('Gun')) if not o.parent], 512, 800, 0, .003), 'Pilot': (lambda: solid(col('Pilot')), 2048, 9500, 0, .004),
     **{n: ((lambda k: lambda: solid(col(k)))(k), s, t, 0, .004) for n, k, s, t in (('AIM120', 'aim120', 1024, 1900), ('AIM9X', 'aim9x', 1024, 1700), ('JDAM', 'jdam', 1024, 2600), ('TANK', 'tank', 1024, 2400), ('PYLON', 'pylon', 512, 900), ('LAUNCHER', 'launcher', 512, 80), ('POD', 'pod', 1024, 900))}}
 
@@ -127,7 +128,7 @@ def unwrap(o, size, L, long):
             if h[2] is not None: info[I[h[2]]] += 3 if q.name.startswith('txt_') else 1
     for m, a, n in zip(isl, ar, info):
         d = n / max(a, 1e-5); k = (2.1 if d > 700 else 1.6 if d > 150 else 1.) if n >= 2 else 1.
-        if L and long == 0 and n < 2: k = min(1., (.0012 / max(a, 1e-9)) ** .32) if a > .0012 else 1.
+        if L and n < 2: k = min(1., (.0012 / max(a, 1e-9)) ** .32) if a > .0012 else 1.
         if k != 1.:
             for f in m:
                 for l in f.loops: l[uv].uv *= k
@@ -160,7 +161,7 @@ def make(name, outdir):
     c = tris(low); pick([low])
     if c > budget: m = low.modifiers.new('d', 'DECIMATE'); m.ratio = budget / c * .985; m.use_collapse_triangulate = True; bpy.ops.object.modifier_apply(modifier='d')
     while low.data.uv_layers: low.data.uv_layers.remove(low.data.uv_layers[0])
-    low.data.uv_layers.new(name='UVMap'); edit(lambda: bpy.ops.mesh.delete_loose()); ni = unwrap(low, size, L if inside else [], {'AIM120': .62, 'AIM9X': .60, 'JDAM': .8, 'TANK': 1.1, 'POD': .6, 'Jet_Parts': 1.7}.get(name, 0))[0]; u_ = np.zeros(len(low.data.loops) * 2); low.data.uv_layers.active.data.foreach_get('uv', u_); tu = u_.reshape(-1, 3, 2); pa, pb = tu[:, 1] - tu[:, 0], tu[:, 2] - tu[:, 0]; ta = np.abs(pa[:, 0] * pb[:, 1] - pa[:, 1] * pb[:, 0]).sum() / 2; print(f'{name}: {ni} islands, {ta:.0%} of the picture used')
+    low.data.uv_layers.new(name='UVMap'); edit(lambda: bpy.ops.mesh.delete_loose()); ni = unwrap(low, size, L if inside else [], {'AIM120': .62, 'AIM9X': .60, 'JDAM': .8, 'TANK': 1.1, 'POD': .6, 'Jet_Parts': 1.7, 'Gear_Nose': .7, 'Gear_Right': .75, 'Gear_Left': .75, 'Gear_Wells': .7, 'Gear_Wheel': .18, 'Cockpit_SideLeft': .35, 'Cockpit_SideRight': .35}.get(name, 0))[0]; u_ = np.zeros(len(low.data.loops) * 2); low.data.uv_layers.active.data.foreach_get('uv', u_); tu = u_.reshape(-1, 3, 2); pa, pb = tu[:, 1] - tu[:, 0], tu[:, 2] - tu[:, 0]; ta = np.abs(pa[:, 0] * pb[:, 1] - pa[:, 1] * pb[:, 0]).sum() / 2; print(f'{name}: {ni} islands, {ta:.0%} of the picture used')
     bpy.ops.object.shade_smooth_by_angle(angle=math.radians(38)); low.data.materials.clear(); m = bpy.data.materials.new(name); m.use_nodes = True; low.data.materials.append(m); low.data.polygons.foreach_set('material_index', np.zeros(len(low.data.polygons), np.int32)); node = m.node_tree.nodes.new('ShaderNodeTexImage'); m.node_tree.nodes.active = node
     for q in ('camera', 'diffuse', 'glossy', 'transmission', 'volume_scatter', 'shadow'): setattr(low, 'visible_' + q, False)
     print(f'{name}: {a} -> {b} -> seen {k:.0%} {c} -> {tris(low)} triangles, {time.time() - t0:.0f} s', flush=True)

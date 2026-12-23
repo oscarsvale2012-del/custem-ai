@@ -770,6 +770,19 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	if gun and Settings.UseMyArms and not gun.model:FindFirstChildOfClass("Humanoid") then
 		useCharacterArms(gun, character)
 	end
+	if humanoid.SeatPart then -- sitting in something (the F-16 for example): the hands are busy, so the gun is put away until you get up
+		if gun and gun.model.Parent then
+			gun.model.Parent = nil
+			if gun.fx then
+				gun.fx.light.Brightness, gun.fx.time, gun.fx.wisps = 0, math.huge, 0
+			end
+		end
+		fireHeld, aimHeld, aiming = false, false, false
+		climb = { 0, 0, 0, 0, 0, 0 }
+		depthOfField.NearIntensity = 0
+		dazzle.Enabled = false
+		return
+	end
 	clock = clock + dt
 	-- how fast are we going?
 	local v = root.AssemblyLinearVelocity

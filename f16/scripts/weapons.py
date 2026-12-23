@@ -28,7 +28,7 @@ def aim9x():
 
 
 def jdam():
-    r = .229; body('wjdam', [(.0, .030), (.02, .042), (.06, .060)] + [(.06 + 1.05 * u, .060 + (r - .060) * (1 - (1 - u) ** 2.1) ** .80) for u in np.linspace(.06, 1, 20)] + [(1.7, r), (2.2, r * .985), (2.62, .200), (2.64, .195), (3.10, .165), (3.70, .128), (3.84, .120)], L=3.88); lathe_at(('x', 0, 0, 0), [(.118, -3.84), (.10, -3.845), (.095, -3.80), (0, -3.80)], 'dark', 40, 'tailend')
+    r = .229; body('wjdam', [(.0, .030), (.02, .042), (.06, .060)] + [(.06 + 1.05 * u, .060 + (r - .060) * (1 - (1 - u) ** 2.1) ** .80) for u in np.linspace(.06, 1, 20)] + [(1.7, r), (2.2, r * .985), (2.62, .200), (2.64, .195), (3.10, .165), (3.70, .128), (3.84, .120)], L=3.88); lathe_at(('x', 0, 0, 0), [(.118, -3.84), (.10, -3.845), (.095, -3.80), (0, -3.80)], 'dark', 40, 'tailend'); lathe_at(('x', 0, 0, 0), [(0, -.004), (.014, -.004), (.016, -.008), (.027, -.008), (.0312, -.001)], 'finlight', 40, 'noseplug')
     for a in (45, 135, 225, 315): fin(a, .130, 3.12, .70, .32, 3.44, .36, .016, 'fingrey'); fin(a, r * .97, 1.15, .95, r + .055, 1.27, .76, .016, 'finlight')
     grid('strakeband', [[((r + .006) * math.cos(t), s, (r + .006) * math.sin(t)) for t in np.linspace(0, TAU, 56, endpoint=False)] for s in (1.30, 1.36)], 'finlight', cyc=True); grid('strakeband', [[((r + .006) * math.cos(t), s, (r + .006) * math.sin(t)) for t in np.linspace(0, TAU, 56, endpoint=False)] for s in (1.86, 1.92)], 'finlight', cyc=True); [tube([Vector(V3(0, s + .05 * math.cos(q), r - .004 + .045 * math.sin(q))) for q in np.linspace(0, math.pi, 7)], 11, 'gunsteel') for s in (1.42, 2.18)]
 

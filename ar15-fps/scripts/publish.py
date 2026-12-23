@@ -37,7 +37,7 @@ def upload(path, name, sort, mime, creator):
     r = op['response']; print(f'  {name} -> {r["assetId"]}', (r.get('moderationResult') or {}).get('moderationState', ''), flush=True); return int(r['assetId'])
 
 
-def split(glb, out):
+def split(glb, out, name='FPS_Models'):
     """parts of the 3D file below the limit; meshes that share pictures stay together"""
     j, _ = merge_glb.read(glb); size = lambda v: j['bufferViews'][v]['byteLength']; groups = {}
     for n in j['nodes']:
@@ -57,7 +57,7 @@ def split(glb, out):
         b[0] += w; b[1] += names
     files = []
     for i, (_, names) in enumerate(bins):
-        f = os.path.join(out, f'FPS_Models_{i + 1}.glb'); merge_glb.merge(f, [glb], set(names)); assert os.path.getsize(f) < 20_000_000, f; files.append(f)
+        f = os.path.join(out, f'{name}_{i + 1}.glb'); merge_glb.merge(f, [glb], set(names)); assert os.path.getsize(f) < 20_000_000, f; files.append(f)
     return files
 
 

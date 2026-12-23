@@ -9,5 +9,27 @@ return {
 	LookSide = 150, -- how far you can turn your head (degrees)
 	LookUp = 75,
 	LookDown = 68,
+	ShowKeys = true, -- a small list of the keys for the first seconds
+
+	-- weapons
+	GunKey = Enum.UserInputType.MouseButton1, -- hold it
+	MissileKey = Enum.KeyCode.F,
+	GunRate = 22, -- flashes per second
+	GunDown = 1.5, -- how far the gun points down (degrees), so that you can hit the target field from the ground
+	HatchAngle = 70, -- how far the hatch in front of the gun opens (degrees)
+	MissileBack = 9, -- seconds until a new missile hangs there
+	TargetBack = 14, -- seconds until a target stands there again
+
+	-- a number is one of your own sounds, a text is a sound that comes with Roblox
+	Sounds = {
+		Gun = 136180792124884, -- the same shot as the rifle, only deeper and faster
+		Missile = "rbxasset://sounds/Rocket whoosh 01.wav",
+		Explosion = "rbxasset://sounds/Rocket shot.wav",
+	},
+
+	-- numbers of the 3D files when they were uploaded with game/publish.py: the game then loads the jet by itself.
+	-- Empty = you imported F16_Models.glb by hand
+	Models = {},
+
 	LeanBack = 0.55, -- how far you lean to the side when you look back (studs)
 }

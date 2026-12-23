@@ -1,6 +1,12 @@
 -- added to the stand-in for Roblox of the gun game (ar15-fps/tests/fake_roblox.lua): seats, joints, models that can be moved and scaled, the mouse
 math.clamp = math.clamp or function(x, a, b) assert(a <= b) return x < a and a or x > b and b or x end
-math.rad = math.rad
+function F.FindFirstAncestor(o, n) o = o.Parent while o do if o._p.Name == n then return o end o = o._p.Parent end end
+function F.FindFirstChildWhichIsA(o, c, deep) for _, q in ipairs(deep and F.GetDescendants(o) or F.GetChildren(o)) do if isA(q._c, c) then return q end end end
+do -- waits like the real one when a limit is given
+	local find = F.FindFirstChild
+	F.FindFirstChild = function(o, n, deep) if deep then for _, q in ipairs(F.GetDescendants(o)) do if q._p.Name == n then return q end end return nil end return find(o, n) end
+	F.WaitForChild = function(o, n, limit) local c, t = find(o, n), now while not c and limit and now - t < limit and coroutine.isyieldable() do task.wait(0.05) c = find(o, n) end assert(c or limit, "WaitForChild would hang: " .. n) return c end
+end
 local watch = setmetatable({}, { __mode = "k" })
 function F.GetPropertyChangedSignal(o, k) assert(o._c.set[k] or o._c.read[k], "no property " .. k) watch[o] = watch[o] or {} watch[o][k] = watch[o][k] or signal() return watch[o][k] end
 local function force(o, k, v) o._p[k] = v if watch[o] and watch[o][k] then fire(watch[o][k]) end end
@@ -39,7 +45,7 @@ function set(o, k, v) o[k] = v end
 function typeOf(c, k) return class(c).set[k] end
 -- a normal standing R6 character, made from the rig of the file
 function newPlayer(rig, x, y, z, r15)
-	player = make("Player") player._p.Name = "Tester" char = F.Clone(rig) char._p.Name = "Tester" local map = {}
+	player = make("Player") player._p.Name, player._p.UserId = "Tester", 7 local pg = make("Folder") pg._p.Name = "PlayerGui" pg.Parent = player char = F.Clone(rig) char._p.Name = "Tester" local map = {}
 	for _, p in ipairs(F.GetChildren(char)) do map[p.Name] = p end
 	for _, j in ipairs(F.GetDescendants(char)) do if j._c.name == "Weld" then F.Destroy(j) elseif j._c.name == "Motor6D" then j._p.Enabled = true j._p.Part0, j._p.Part1 = map[j._p.Part0.Name], map[j._p.Part1.Name] end end
 	hum = map.Humanoid root = map.HumanoidRootPart root._p.Anchored = false char._p.PrimaryPart = root root._p.CFrame = CFrame.new(x, y, z)
@@ -49,4 +55,7 @@ function newPlayer(rig, x, y, z, r15)
 	return char
 end
 function pressPrompt(p) assert(p.Enabled, "the prompt is off") fire(p.Triggered, player) end
+function press(name, k) fire(service("UserInputService").InputBegan, { UserInputType = k and Enum.UserInputType.Keyboard or Enum.UserInputType[name], KeyCode = k and Enum.KeyCode[name] or Enum.KeyCode.Unknown }, false) end
+function release(name, k) fire(service("UserInputService").InputEnded, { UserInputType = k and Enum.UserInputType.Keyboard or Enum.UserInputType[name], KeyCode = k and Enum.KeyCode[name] or Enum.KeyCode.Unknown }, false) end
+function other(e, ...) fire(e.OnClientEvent, ...) end -- something another player did
 DEFAULT.C0, DEFAULT.C1 = CFrame.new(), CFrame.new()

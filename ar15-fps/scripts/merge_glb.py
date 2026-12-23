@@ -28,7 +28,7 @@ def neutral(j, data, swap=None):
 
 def merge(target, files, want=None, swap=None):
     """want = only these names"""
-    out = {'asset': {'version': '2.0', 'generator': 'custem-ai'}, 'scene': 0, 'scenes': [{'name': 'FPS_Models', 'nodes': []}], 'buffers': [{}]}; blob = bytearray(); names = set(); ext = set()
+    out = {'asset': {'version': '2.0', 'generator': 'custem-ai'}, 'scene': 0, 'scenes': [{'name': os.path.basename(target)[:-4], 'nodes': []}], 'buffers': [{}]}; blob = bytearray(); names = set(); ext = set()
     keys = ('bufferViews', 'accessors', 'images', 'samplers', 'textures', 'materials', 'meshes', 'nodes')
     for k in keys: out[k] = []
     for f in files:

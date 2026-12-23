@@ -3,6 +3,8 @@
 A finished Roblox place with two guns in first person, bodycam look, realistic light, glass that shatters, and doors that
 splinter. All models and textures were made in Blender.
 
+The range together with the F-16 in one game: folder [`game`](../game).
+
 ## Start it in Roblox Studio
 
 1. Open **`roblox/Bodycam_Range.rbxl`** (File > Open from File). You see plain blocks at first, that is normal.
