@@ -14,16 +14,19 @@ REAR, FRONT = (-73.0, 18.7), (152.0, 21.4)                              # notch 
 TH = math.atan2(FRONT[1] - REAR[1], FRONT[0] - REAR[0])
 A.PIV = mm(0, -52, -62)
 eye = (REAR[1] + 62) * math.cos(TH) - (REAR[0] + 52) * math.sin(TH)
-A.HIP = v(.070, .314, -.116, 1.6, -2.5, 4.5)
+A.HIP = v(.046, .334, -.112, 1.8, -1.8, 3.2)                             # both arms out, gun almost in the middle
 A.ADS = v(0, .285, -eye * .001, -math.degrees(TH), 0, 0)
-A.RUN = v(.070, .300, -.150, 7.0, 7.0, 15.0)
+A.RUN = v(.046, .318, -.158, 9.0, 5.0, 12.0)
 A.SPRINT = v(.132, .290, -.150, 38.0, 8.0, 12.0)
-A.TILT = v(.066, .315, -.064, 17.0, 27.0, 17.0)
-A.STOW = v(.235, .110, -.520, -72.0, 8.0, 6.0)
-A.FORE, A.MAGP, A.CATCH, A.R_HAND = mm(-52, -34, -104), mm(-6, -76, -158), mm(-60, -46, -30), mm(16, -70, -96)
-RACK = mm(-56, -62, -44)                                                # fingers low on the slide, so that the slide stays in view
-A.SHO_R, A.REF_R = v(.215, .02, -.47), v(.086, .300, -.158)
-A.SHO_L, A.REF_L = v(-.13, .20, -.80), v(.018, .340, -.166)
+A.TILT = v(.098, .378, -.066, 21.0, 46.0, 20.0)                          # turned in the wrist: the bottom of the grip looks at the left hand
+A.STOW = v(.250, .130, -.540, -78.0, 6.0, 10.0)
+RK = v(.066, .352, -.088, 7.0, -13.0, 9.0)                               # in front of the chest, top turned to the left hand
+A.FORE, A.MAGP, A.CATCH, A.R_HAND = mm(-27, -52, -112), mm(-8, -80, -166), mm(-60, -46, -30), mm(21, -84, -99)
+RACK = mm(-58, -74, -42)                                                # fingers low on the slide, so that the slide stays in view
+A.SHO_R, A.REF_R = v(.190, -.090, -.420), v(.068, .300, -.152)           # the arms come from the chest and meet at the grip
+A.SHO_L, A.REF_L = v(-.215, -.075, -.420), v(.020, .330, -.162)
+A.HEFT = dict(f=3.1, z=.32, pitch=.30, yaw=.24, roll=.26, head=.9)
+A.LOOSE = dict(Mag=(.0005, .25))
 A.MOVING = ('Mag', 'Bolt', 'Hammer', 'Trigger', 'MagRelease', 'BoltCatch')
 A.MC = mm(0, -52, -78)
 A.TRIGGER = (mm(0, Y(1432), Z(1150)), -11.0)
@@ -32,8 +35,10 @@ A.CATCH_AT, A.REL_X = mm(0, Y(1425), Z(1140)), .0018
 A.catch_matrix = lambda c: A.about(A.CATCH_AT, A.R3(-4.5 * c, 0, 0))
 A.PIVOT = {'CameraBone': (0, 0, 0), 'Gun': A.PIV, 'Right Arm': (0, r6arms.L * .00025, 0), 'Left Arm': (0, r6arms.L * .00025, 0), 'Mag': A.MC, 'Bolt': (0, -.04, 0), 'Hammer': A.HAMMER_AT, 'Trigger': A.TRIGGER[0],
            'MagRelease': mm(0, Y(1477), Z(1318)), 'BoltCatch': A.CATCH_AT}
-A.PREFIX, A.FLASH_PART, A.PORT, A.CASE, A.FLASH = 'DE_', 'DE_Barrel', (.006, .012, .014), (1.45, .74), 4.5
-A.JETS = [((0, 0, 0), (0, 1, 0), 2.4), ((-.013, -.016, .012), (-.6, .3, 1), .95), ((.013, -.016, .012), (.6, .3, 1), .95)]
+A.PREFIX, A.FLASH_PART, A.PORT, A.CASE = 'DE_', 'DE_Barrel', (.006, .012, .014), (1.45, .74)
+# no suppressor here: a big ball of fire, and the slots on top of the barrel blow two more flames up and out
+A.EFFECT = dict(light=4.5, power=3.4, front=.32, jets=[((0, 0, 0), (0, 1, 0), .56), ((-.013, -.016, .012), (-.6, .3, 1), .23), ((.013, -.016, .012), (.6, .3, 1), .23)],
+                smoke=8, port_smoke=2, sparks=(9, 18), spark_power=60, wisps=9, cover=.85, smoke_colour=(.74, .75, .76))
 A.FIRE = .84
 A.WEAPON, A.AIM_DIR = 'Deagle', (0, math.cos(TH), math.sin(TH))
 A.FOCUS = (14.0, .62)                                                   # iron sights: the eye is on the front blade
@@ -76,73 +81,103 @@ def sprint():
 A.sprint = sprint
 
 
+def idle():
+    """held steady in both hands: he breathes, but the gun hardly wanders"""
+    k = A.loop_clip('Idle', 8.0, A.HIP, .62, .8, seed=3)
+    bump = lambda c, w: np.exp(-((k.t - c) / w) ** 2)[:, None]
+    k.g += bump(3.0, .75) * v(-.0026, 0, -.0032, -.7, 1.1, .7) + bump(5.9, .50) * v(.0012, -.0040, .0022, .9, -.8, -.3)
+    k.g += hit(k.t, 5.45, v(.0004, -.0010, .0012, .55, -.9, .3), 5.5, 7)                    # the fingers close again
+    k.c += bump(3.1, .9) * v(-.004, 0, -.002, -.3, .8, .5)
+    k.g[-1], k.c[-1] = k.g[0], k.c[0]
+    return k
+
+
+A.idle = idle
+
+
 def equip():
-    """draw from the holster, left hand meets it, rack the slide, settle"""
-    k = Clip('Equip', 2.30)
+    """draw: the gun leaves the holster muzzle down and swings up in one hand, the left hand meets it, racks the slide and closes around the grip,
+    then both arms push it out"""
+    k = Clip('Equip', 2.75)
     t = k.t
     H, S = A.HIP, A.STOW
-    up = v(.076, .305, -.070, 15.0, -9.0, 7.0)
-    rk = v(.084, .300, -.072, 8.0, 10.0, 13.0)
-    tgt = keys(t, [(0, S), (.07, S), (.20, S + v(-.02, .03, .13, 6, -4, 0)), (.33, v(.140, .240, -.190, -16, 2, 7)), (.46, up), (.62, rk), (.80, rk), (.98, rk + v(.004, -.016, -.004, 3.5, 3, 1.5)), (1.06, rk + v(0, .006, 0, -1.5, -1, 0)), (1.20, rk + v(0, 0, 0, 0, -3, -2)), (1.50, H), (2.30, H)])
+    chest = v(.052, .270, -.146, 5.0, -2.0, 5.0)
+    tgt = keys(t, [(0, S), (.07, S), (.17, S + v(-.02, .02, .15, 5, -3, 0)), (.30, v(.165, .230, -.225, -34, -2, 12)), (.44, v(.098, .325, -.078, 16, -10, 10)), (.60, RK + v(.002, .002, .008, 4, 2, 1)), (.80, RK), (1.00, RK + v(.004, -.022, -.004, 5, 4, 2.5)),
+                   (1.12, RK + v(.004, -.021, -.002, 5, -4, 1)), (1.21, RK + v(-.001, .014, .001, -4, 1, 0)), (1.34, RK + v(-.004, -.004, -.006, -1, 5, -1)), (1.56, chest), (1.70, chest + v(0, .006, .002, 1, 0, 0)), (1.94, H + v(0, .010, .002, -1, 0, 0)), (2.12, H), (2.75, H)])
     g, c = human(t, 1.0, 2.0, 171)
-    k.g = spring(tgt, 4.6, .52, .5) + g * mj(t / .3)[:, None]
-    grab, rel = .72, 1.025
-    k.g += hit(t, .43, v(.001, -.002, .005, 2.6, -2.2, 1.0), 4.8, 7)
+    one = keys(t, [(0, 1.5), (.75, 1.4), (1.5, .9), (2.1, .62), (2.75, .62)])
+    k.g = spring(tgt, 4.8, .52, .5) + g * one * mj(t / .3)[:, None]
+    grab, pull, fly, wrap = .78, .84, 1.135, 1.54
+    k.g += hit(t, .10, v(-.002, 0, .003, 2.0, 2.0, -1.0), 3.4, 6)                               # it comes free of the holster
+    k.g += hit(t, .43, v(.001, -.002, .006, 3.2, -2.8, 1.2), 4.4, 6.5)
     k.g += hit(t, grab, v(.002, -.002, -.003, -.9, 2.2, -.9), 8, 11)
-    k.g += hit(t, rel + .025, v(0, .006, .002, -3.2, -1.8, .8), 8.5, 9)
-    k.g += hit(t, 1.42, v(.002, .001, .002, .8, -1.5, -.8), 7, 10)
-    look = keys(t, [(0, np.zeros(6)), (.22, v(0, 0, 0, -2.4, 1.4, -2.6)), (.55, v(0, 0, 0, -1.6, .8, -.8)), (.95, v(0, 0, 0, -2.2, 1.2, .8)), (1.45, np.zeros(6)), (2.30, np.zeros(6))])
-    k.c = spring(look, 2.6, .7) + c + hit(t, .43, v(0, 0, .001, .5, .6, .2), 5, 7) + hit(t, rel + .025, v(0, 0, .0004, -.5, .5, .15), 9, 10)
-    k.bolt = TRAVEL * keys(t, [(0, 0), (.78, 0), (.955, 1), (rel, 1), (rel + .030, 0), (2.3, 0)])[:, 0]
-    k.ham = keys(t, [(0, 1), (.80, 1), (.90, 0), (2.3, 0)])[:, 0]                  # carried with the hammer down
-    k.left = [(0, 'cam', (-.30, .20, -.62), 0), (.40, 'cam', (-.17, .36, -.58), 0), (grab, 'bolt', RACK, .5), (rel, 'bolt', RACK, 0), (rel + .08, 'gun', RACK + mm(-16, -62, -10), 0), (1.44, 'gun', A.FORE, 1), (2.30, 'gun', A.FORE, 0)]
-    k.events = dict(cloth=.06, grab=grab, slide_back=.82, slide_forward=rel + .02, shoulder=1.42)
-    return k
+    k.g += hit(t, pull + .13, v(0, -.004, .001, 1.6, 1.0, .5), 8, 11)
+    k.g += hit(t, fly + .028, v(0, .0075, .002, -3.6, -1.8, .8), 8.2, 8.5)                      # the slide slams shut
+    k.g += hit(t, wrap, v(.0016, .001, .002, .9, -1.7, -.8), 7.5, 10)                           # the left hand closes around the right
+    k.g += hit(t, 1.95, v(0, -.003, .0018, 1.0, .7, -.3), 5.0, 7)                               # elbows lock
+    look = keys(t, [(0, np.zeros(6)), (.20, v(0, 0, -.003, -3.6, 2.0, -3.8)), (.50, v(0, 0, 0, -1.6, 1.0, -1.2)), (.95, v(.001, .003, 0, -3.0, -1.4, .2)), (1.10, v(.001, .004, 0, -3.6, -1.8, .3)), (1.55, v(0, 0, 0, -2.0, .4, .3)), (2.0, np.zeros(6)), (2.75, np.zeros(6))])
+    k.c = spring(look, 2.6, .68) + c + hit(t, .43, v(0, 0, .0012, .6, .8, .25), 4.8, 6.5) + hit(t, fly + .028, v(0, 0, .0004, -.6, .5, .15), 9, 10) + hit(t, 1.95, v(0, .001, 0, .35, -.25, .1), 6, 8)
+    k.bolt = TRAVEL * keys(t, [(0, 0), (pull, 0), (pull + .16, 1), (fly, 1), (fly + .030, 0), (2.75, 0)])[:, 0]
+    k.ham = keys(t, [(0, 1), (pull + .02, 1), (pull + .11, 0), (2.75, 0)])[:, 0]                # carried with the hammer down
+    k.left = [(0, 'cam', (-.30, .18, -.60), 0), (.38, 'cam', (-.20, .30, -.46), 0), (grab - .02, 'bolt', RACK + mm(-3, 4, -3), .5), (grab + .03, 'bolt', RACK, 0), (fly, 'bolt', RACK, 0), (fly + .09, 'gun', RACK + mm(-26, -76, -16), 0),
+              (wrap, 'gun', A.FORE, .8), (2.75, 'gun', A.FORE, 0)]
+    k.events = dict(cloth=.06, grab=grab, slide_back=pull + .02, slide_forward=fly + .018, shoulder=wrap)
+    return A.weigh(k, .8, 172)
 
 
 def reload(empty=False):
-    """thumb the button, the old magazine drops free; a fresh one comes up from the belt, palm drives it home"""
-    dur = 2.65 if empty else 2.35
+    """the wrist turns the grip towards the left hand; the thumb drops the old magazine; a fresh one comes up from the belt, finds the well, goes home under the palm;
+    the left hand moves up to the slide, racks it and closes around the grip again. Empty: first a glance at the slide that stayed open"""
+    late = .30 if empty else 0.0
+    dur = 3.00 + late
     k = Clip('ReloadEmpty' if empty else 'Reload', dur)
-    t = k.t
+    U = k.t
+    t = np.maximum(U - late, 0)
+    end = dur - late
     H, T = A.HIP, A.TILT
-    B = T + v(-.004, 0, .008, 3, 5, 3)
-    ks = [(0, H), (.05, H + v(0, 0, -.003, -1, 1, 0)), (.30, T), (.38, T + v(0, 0, .010, 4, -3, 0)), (.60, B), (.95, B + v(.002, .002, .002, 0, 2, 1)), (1.18, T), (1.36, T + v(0, 0, -.003, -1, 0, 0))]
-    ks += [(1.60, T + v(.002, .006, -.012, -7, -8, -4)), (1.70, T + v(.002, .006, -.016, -8, -10, -5)), (2.06, H), (dur, H)] if empty else [(1.48, T), (1.86, H), (dur, H)]
-    g, c = human(t, 1.25, 2.1, 181)
-    one = keys(t, [(0, .8), (.3, 1.4), (1.3, 1.4), (dur - .5, .9), (dur, .8)])
-    k.g = spring(keys(t, ks), 4.2, .54, .4) + g * one * mj(t / .15)[:, None]
-    rel, touch, seat = .335, 1.165, 1.375
+    B = T + v(.002, -.004, .008, 2.5, 5, 2)
+    start = H + (v(.008, -.022, .026, 9, -17, 4) if empty else np.zeros(6))
+    ks = [(0, start), (.05, start + v(0, 0, -.003, -1, 1, 0)), (.30, T), (.40, T + v(-.002, 0, .010, 4, -4, -1)), (.62, B), (.98, B + v(0, .002, .002, 0, 1, .5)), (1.16, T + v(0, 0, .002, 0, 1, 0)), (1.30, T + v(.001, 0, -.004, -1.5, 0, 0)), (1.40, T + v(-.001, 0, .009, 2.5, -1, 0)), (1.52, T + v(-.002, 0, .002, 0, -4, -1)),
+          (1.80, RK), (1.88, RK), (2.04, RK + v(.004, -.022, -.004, 5, 4, 2.5)), (2.09, RK + v(.004, -.022, -.003, 5, 3, 2)), (2.17, RK + v(-.001, .014, .001, -4, 1, 0)), (2.30, RK + v(-.006, .002, -.012, -2, 6, -2)), (2.54, H + v(0, -.012, -.002, .5, 1, .3)), (2.70, H + v(0, .003, 0, -.6, 0, 0)), (end, H)]
+    tgt = keys(t, ks)
+    if empty:
+        w = mj(U / .19)[:, None]
+        tgt = np.where((U < late)[:, None], H * (1 - w) + start * w, tgt)
+    g, c = human(U, 1.15, 1.8, 181)
+    one = keys(t, [(0, .62), (.3, 1.3), (1.9, 1.3), (2.5, .7), (end, .62)])
+    k.g = spring(tgt, 4.6, .56, .4) + g * one * mj(U / .15)[:, None]
+    rel, touch, seat, grab, pull, fly, wrap = .355, 1.150, 1.375, 1.80, 1.87, 2.105, 2.50
     D = lambda x, y, z, p=0, r=0, w=0: np.array([x * .001, y * .001, z * .001, p, r, w])
     lean = .18
-    fall = np.maximum(t - rel - .015, 0)
-    dz = -(0.5 * 9.81 * fall ** 2 * 1000 * .82 + 260 * fall)
-    old = np.stack([-.16 * np.maximum(-dz - 118, 0), dz * lean * np.minimum(1, 118 / np.maximum(-dz, 1)), dz, np.maximum(-dz - 118, 0) * .10, np.maximum(-dz - 118, 0) * .05, 0 * t], -1) * [.001, .001, .001, 1, 1, 1]
-    new = keys(t, [(0, D(-150, -130, -560, -24, 22, 10)), (.86, D(-150, -130, -560, -24, 22, 10)), (1.02, D(-60, -62, -250, -12, 13, 6)), (1.11, D(-13, -26, -138, -5, 5, 2)), (touch, D(-2, -19.5, -116, 2, -2, -1)), (1.215, D(0, -17.6, -98, 0, 0, 0)), (1.32, D(0, -2.9, -16)), (1.345, D(0, -2.2, -12)), (seat, D(0, 0, 0)), (dur, D(0, 0, 0))])
-    sw = (t < .80)[:, None]                                   # both are far below the picture when they swap
-    k.mag = np.where(sw, old, new)
-    free = ((t > .9) & (t < 1.15)).astype(float)
+    # the old one: slides down the well, then falls freely (straight down for the player, not for the tilted gun)
+    ax = v(0, -lean, -1) / math.hypot(1, lean); down = A.R3(*T[3:]).T @ v(0, 0, -1)
+    f = np.maximum(t - rel - .015, 0); along = .55 * f + .5 * 7.0 * f * f
+    te = (-.55 + math.sqrt(.55 ** 2 + 2 * 7.0 * .118)) / 7.0; ve = .55 + 7.0 * te; fr = np.maximum(f - te, 0)[:, None]
+    pos = np.minimum(along, .118)[:, None] * ax + fr * ve * ax + .5 * 9.81 * fr ** 2 * down
+    old = np.c_[pos, -70 * fr, 55 * fr, 20 * fr]
+    new = keys(t, [(0, D(-210, -130, -470, -30, 24, 14)), (.80, D(-210, -130, -470, -30, 24, 14)), (.98, D(-74, -62, -250, -14, 13, 7)), (1.08, D(-14, -27, -146, -5, 5, 2)), (touch, D(-2, -20.5, -119, 2.5, -2, -1)), (1.215, D(0, -17.6, -98, 0, 0, 0)), (1.31, D(0, -3.6, -20)), (1.345, D(0, -2.3, -13)), (seat, D(0, 0, 0)), (end, D(0, 0, 0))])
+    k.mag = np.where((t < .78)[:, None], old, new)                                               # both are out of the picture when they swap
+    free = ((t > .85) & (t < 1.14)).astype(float)
     from scipy.ndimage import gaussian_filter1d as gf
-    k.mag += A.drift(t, [.0012, .0010, .0010, .9, 1.2, .8], ((1.5, 4, .5), (7, 11, .2)), 191) * gf(free, 3)[:, None]
-    k.g += hit(t, .28, v(0, 0, .003, 1.4, 1.4, .5), 4.5, 7) + hit(t, rel, v(.0006, 0, .0006, .5, -.9, -.4), 9, 12) + hit(t, rel + .10, v(0, 0, .0022, 1.1, -.6, .2), 5, 8)
-    k.g += hit(t, touch, v(-.001, .0006, .0014, .8, -1.2, -.7), 9, 12) + hit(t, seat - .008, v(-.0006, .001, .0105, 3.8, -1.9, .6), 6.8, 8.5)
-    k.left = [(0, 'gun', A.FORE, 0), (.10, 'gun', A.FORE, 0), (.60, 'cam', (-.20, .36, -.55), .5), (.80, 'mag', A.MAGP, 0), (seat, 'mag', A.MAGP, 0), (seat + .05, 'mag', A.MAGP, 0)]
-    look = keys(t, [(0, np.zeros(6)), (.32, v(0, 0, 0, -2.0, 1.8, 1.0)), (.75, v(0, 0, 0, -2.6, 1.2, .8)), (1.12, v(0, 0, 0, -4.2, 1.8, 1.5)), (1.42, v(0, 0, 0, -2.6, 1.0, .8)), (dur - .55, v(0, 0, 0, -.3, -.2, 0)), (dur, np.zeros(6))])
-    k.c = spring(look, 2.4, .72) + c * mj(t / .15)[:, None] + hit(t, seat, v(0, 0, .0010, .9, -.5, .15), 7.5, 9)
-    k.events = dict(mag_release=rel, mag_out=rel + .02, mag_touch=touch, mag_seat=seat - .028)
+    k.mag += A.drift(U, [.0013, .0011, .0011, 1.0, 1.4, 1.0], ((1.5, 4, .5), (7, 11, .22)), 191) * gf(free, 3)[:, None]
+    P = lambda t0, amp, f_, d: hit(U, t0 + late, amp, f_, d)
+    k.g += P(.28, v(0, 0, .003, 1.4, 1.6, .6), 4.5, 7) + P(rel, v(.0006, 0, .0006, .5, -1.0, -.4), 9, 12) + P(rel + .16, v(0, 0, .0026, 1.3, -.8, .2), 4.8, 7.5)
+    k.g += P(touch, v(-.0012, .0006, .0014, .8, -1.3, -.8), 9, 12) + P(seat - .008, v(-.0010, .001, .0098, 3.4, -2.0, .7), 6.4, 8)
+    k.g += P(grab, v(.002, -.002, -.003, -.9, 2.0, -.8), 8, 11) + P(pull + .13, v(0, -.004, .001, 1.6, 1.0, .5), 8, 11) + P(fly + .028, v(0, .0075, .002, -3.6, -1.8, .8), 8.2, 8.5) + P(wrap, v(.0016, .001, .002, .9, -1.6, -.8), 7.5, 10)
+    left = [(0, 'gun', A.FORE, 0), (.12, 'gun', A.FORE, 0), (.52, 'cam', (-.24, .26, -.46), .4), (.78, 'cam', (-.24, .26, -.50), 0), (.84, 'mag', A.MAGP, 0), (seat, 'mag', A.MAGP, 0), (seat + .07, 'mag', A.MAGP, 0),
+            (grab - .02, 'bolt', RACK + mm(-3, 4, -3), .6), (grab + .03, 'bolt', RACK, 0), (fly, 'bolt', RACK, 0), (fly + .09, 'gun', RACK + mm(-26, -76, -16), 0), (wrap, 'gun', A.FORE, .8), (end, 'gun', A.FORE, 0)]
+    k.left = [(a + late if a else 0, *r) for a, *r in left]
+    look = keys(t, [(0, v(0, 0, 0, -2.0, -1.4, .4) if empty else np.zeros(6)), (.34, v(0, 0, 0, -1.8, 1.8, 1.0)), (.75, v(0, 0, 0, -3.0, 1.4, 2.2)), (1.12, v(0, 0, 0, -4.0, 1.8, 1.8)), (1.45, v(0, 0, 0, -2.6, 1.0, .9)), (1.95, v(.001, .003, 0, -3.0, -1.2, .2)), (2.12, v(.001, .003, 0, -2.6, -1.2, .1)), (2.55, v(0, 0, 0, -.4, 0, 0)), (2.75, np.zeros(6)), (end, np.zeros(6))])
     if empty:
-        cl = 1.62                                              # the right thumb drops the slide while the left hand comes back to the grip
-        k.left += [(1.86, 'gun', A.FORE, .8), (dur, 'gun', A.FORE, 0)]
-        k.bolt = TRAVEL * np.interp(t, [0, cl, cl + .032, dur], [1, 1, 0, 0])
-        k.catch = np.interp(t, [0, cl - .02, cl + .015, dur], [1, 1, 0, 0])
-        k.g += hit(t, cl, v(.002, .001, -.001, -.8, -1.8, -1.0), 9, 11) + hit(t, cl + .03, v(0, .007, .001, -3.4, .9, .3), 8, 9) + hit(t, 1.86, v(.002, 0, .001, .7, -1.4, -.7), 7, 10)
-        k.c += hit(t, cl + .03, v(0, 0, .0004, -.45, -.4, -.2), 8.5, 10)
-        k.events['slide_forward'] = cl
-    else:
-        k.left += [(1.80, 'gun', A.FORE, .8), (dur, 'gun', A.FORE, 0)]
-        k.g += hit(t, 1.80, v(.002, 0, .001, .7, -1.4, -.7), 7, 10)
-    k.rel = np.interp(t, [0, rel - .04, rel, rel + .12, rel + .18, dur], [0, 0, 1, 1, 0, 0])
-    return k
+        look = np.where((U < late)[:, None], look[0] * mj(U / .22)[:, None], look)
+    k.c = spring(look, 2.4, .70) + c * mj(U / .15)[:, None] + P(seat, v(0, 0, .0010, .9, -.5, .15), 7.2, 8.8) + P(fly + .028, v(0, 0, .0004, -.6, .5, .15), 9, 10)
+    k.bolt = TRAVEL * keys(t, [(0, 0), (pull, 0), (pull + .16, 1), (fly, 1), (fly + .030, 0), (end, 0)])[:, 0]
+    if empty:
+        k.bolt = np.where(t <= fly, TRAVEL + .0022 * keys(t, [(0, 0), (pull, 0), (pull + .12, 1), (end, 1)])[:, 0], k.bolt)        # it is open already: a short tug lets go of the catch
+        k.catch = np.interp(t, [0, pull + .08, pull + .13, end], [1, 1, 0, 0])
+    k.events = {e: q + late for e, q in dict(mag_release=rel, mag_out=rel + .03, mag_touch=touch, mag_seat=seat - .028, slide_back=pull + .02, slide_forward=fly + .018, grab=wrap).items()}
+    k.rel = np.interp(t, [0, rel - .04, rel, rel + .12, rel + .18, end], [0, 0, 1, 1, 0, 0])
+    return A.weigh(k, .6, 182)
 
 
 A.equip, A.reload = equip, reload

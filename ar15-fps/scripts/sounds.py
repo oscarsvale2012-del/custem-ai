@@ -53,6 +53,7 @@ SOUNDS = {
     'mag_touch': lambda: mixd(.3, (0, .45, noise(.1, 900, 5000, dec=.008)), (0, .4, ring(.15, M2, .016)), (.07, .30, noise(.1, 1100, 5200, dec=.010))),
     'mag_seat': lambda: mixd(.5, (0, .35, noise(.12, 900, 4200, .02, .03)), (.028, .9, clack(1, .022)), (.028, .6, noise(.2, 90, 500, dec=.03)), (.050, .3, ring(.2, M1, .03))),
     'slap': lambda: mixd(.4, (0, .8, noise(.2, 120, 1400, dec=.022)), (0, .35, noise(.1, 1500, 6000, dec=.006)), (.004, .25, ring(.2, M2, .02))),
+    'charge_back': lambda: mixd(.45, (0, .45, noise(.25, 1100, 6500, .05, .06)), (.02, .30, ring(.2, M2, .02)), (.13, .8, clack(.9, .02)), (.13, .4, noise(.15, 150, 900, dec=.02))),
     'bolt_release': lambda: mixd(.5, (0, .4, clack(.7, .01)), (.034, 1.0, clack(1.2, .03)), (.034, .5, noise(.2, 120, 700, dec=.025))),
     'cloth': lambda: mixd(.8, (0, .5, noise(.6, 500, 5200, .09, .12)), (.18, .3, noise(.5, 800, 6500, .06, .08)), (.30, .22, ring(.2, M1, .012))),
     'grip_snap': lambda: mixd(.4, (0, .8, clack(1, .014)), (0, .4, noise(.1, 2500, 9500, dec=.005)), (.004, .35, ring(.2, M2, .014))),
@@ -71,9 +72,9 @@ def magnum():
 PISTOL = dict(SOUNDS, shot=magnum,
               slide_back=lambda: mixd(.4, (0, .45, noise(.2, 900, 6000, .05, .05)), (.10, .8, clack(1.1, .02)), (.10, .3, ring(.2, M3, .03))),
               slide_forward=lambda: mixd(.5, (0, 1.0, clack(1.3, .03)), (0, .5, noise(.2, 110, 650, dec=.03)), (.003, .35, ring(.3, M3, .045))))
-for k_ in ('slap', 'bolt_release', 'grip_snap'):
+for k_ in ('slap', 'charge_back', 'bolt_release', 'grip_snap'):
     del PISTOL[k_]
-LOUD = dict(slide_back=.42, slide_forward=.62, shot=1.0, mag_release=.30, mag_out=.34, mag_touch=.28, mag_seat=.55, slap=.42, bolt_release=.6, cloth=.24, grip_snap=.42, grab=.26, shoulder=.28)
+LOUD = dict(charge_back=.50, slide_back=.42, slide_forward=.62, shot=1.0, mag_release=.30, mag_out=.34, mag_touch=.28, mag_seat=.55, slap=.42, bolt_release=.6, cloth=.24, grip_snap=.42, grab=.26, shoulder=.28)
 
 
 def step(hard):

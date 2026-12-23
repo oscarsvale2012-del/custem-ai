@@ -28,13 +28,13 @@ def main(gun_blend, tex, out, baked=None):
                 rig.curve(a, ob, 'rotation_euler', i, [0.], [0.])
     rig.assign(ob, act)
     world.fill(ob)
-    world.shots(ob, reel, P, yaw)
+    world.shots(ob, reel)
     sc.frame_start, sc.frame_end = 0, reel.n - 1
     r, c = sc.render, sc.cycles
     r.engine = 'CYCLES'
     c.samples, c.use_adaptive_sampling, c.adaptive_threshold = 24, True, .04
     c.use_denoising = True
-    c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transparent_max_bounces, c.volume_bounces = 5, 3, 3, 8, 0
+    c.max_bounces, c.diffuse_bounces, c.glossy_bounces, c.transparent_max_bounces, c.volume_bounces = 5, 3, 3, 64, 0
     c.sample_clamp_indirect = 4
     c.volume_step_rate = 4
     c.use_light_tree = True

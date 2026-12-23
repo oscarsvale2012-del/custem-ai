@@ -242,9 +242,10 @@ def path(reel):
     return np.c_[x, d, np.full(n, EYE)], yaw
 
 
-def on_bone(o, rig, bone, col):
+def on_bone(o, rig, bone, col, link=True):
     from mathutils import Matrix
-    col.objects.link(o)
+    if link:
+        col.objects.link(o)
     o.parent, o.parent_type, o.parent_bone = rig, 'BONE', bone
     o.matrix_parent_inverse = Matrix.Translation((0, -rig.data.bones[bone].length, 0))
 
@@ -262,79 +263,196 @@ def fill(rig):
         o.visible_camera = False
 
 
-def shots(rig, reel, P, yaw):
-    """muzzle flash and ejected cases for every shot in the take"""
+def sprite(name, path, grid, add):
+    """material for a card that shows one tile of a sprite sheet. Per object: tile (across, down), power, tint"""
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    t = m.node_tree; t.nodes.clear(); N_, lk = t.nodes.new, t.links.new
+    at = {}
+    for k in ('tile', 'power', 'tint'):
+        at[k] = N_('ShaderNodeAttribute'); at[k].attribute_type, at[k].attribute_name = 'OBJECT', k
+    uv, mp, tx = N_('ShaderNodeUVMap'), N_('ShaderNodeMapping'), N_('ShaderNodeTexImage')
+    mp.inputs['Scale'].default_value = (1 / grid, 1 / grid, 1)
+    lk(uv.outputs[0], mp.inputs['Vector']); lk(at['tile'].outputs['Vector'], mp.inputs['Location'])
+    tx.image = bpy.data.images.load(os.path.abspath(path), check_existing=True); tx.extension = 'CLIP'; tx.image.alpha_mode = 'CHANNEL_PACKED'; lk(mp.outputs[0], tx.inputs[0])
+    em, tr, out, col = N_('ShaderNodeEmission'), N_('ShaderNodeBsdfTransparent'), N_('ShaderNodeOutputMaterial'), N_('ShaderNodeVectorMath')
+    col.operation = 'MULTIPLY'; lk(tx.outputs[0], col.inputs[0]); lk(at['tint'].outputs['Vector'], col.inputs[1]); lk(col.outputs[0], em.inputs[0])
+    k = N_('ShaderNodeMath'); k.operation = 'MULTIPLY'; lk(tx.outputs[1], k.inputs[0]); lk(at['power'].outputs['Fac'], k.inputs[1])
+    if add:                                                       # fire only adds light
+        q = N_('ShaderNodeAddShader'); lk(k.outputs[0], em.inputs[1]); lk(tr.outputs[0], q.inputs[0]); lk(em.outputs[0], q.inputs[1])
+    else:                                                         # smoke covers what is behind it
+        q = N_('ShaderNodeMixShader'); lk(k.outputs[0], q.inputs[0]); lk(tr.outputs[0], q.inputs[1]); lk(em.outputs[0], q.inputs[2])
+    lk(q.outputs[0], out.inputs[0]); return m
+
+
+SHEETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'roblox', 'textures', 'Effects')
+
+
+def effects(rig, frames, end, seed=4):
+    """everything a shot gives off: fire, sparks, smoke and light. frames: when the shots go off, end: last frame to fill
+    The sizes come from anim.EFFECT; the game reads the same numbers"""
+    from mathutils import Matrix, Vector
     from rig import PIVOT, anim
-    col = bpy.data.collections['Preview Set']
-    tip = max(v.co.y for v in _rest(rig, anim.FLASH_PART)) + .004
-    times = [t for t, e in reel.ev if e == 'shot']
+    E, sc, rng = anim.EFFECT, bpy.context.scene, np.random.default_rng(seed)
+    col = bpy.data.collections['Preview Set']; cam = sc.camera
+    tip_y = max(v.co.y for v in _rest(rig, anim.FLASH_PART)) + .004
+    tip, port = bpy.data.objects.new('Tip', None), bpy.data.objects.new('PortPoint', None)
+    for o, p in ((tip, (0, tip_y, 0)), (port, anim.PORT)):
+        on_bone(o, rig, 'Gun', col); o.location = np.array(p, float) - PIVOT['Gun']
     l = bpy.data.lights.new('MuzzleFlash', 'POINT'); l.color, l.shadow_soft_size, l.volume_factor = (1, .62, .28), .02, .12
-    lo = bpy.data.objects.new('MuzzleFlash', l); on_bone(lo, rig, 'Gun', col)
-    lo.location = np.array([0, tip + .03, 0]) - PIVOT['Gun']
-    em = bpy.data.materials.new('Flash'); em.use_nodes = True
-    t = em.node_tree; t.nodes.clear(); a, o_ = t.nodes.new('ShaderNodeEmission'), t.nodes.new('ShaderNodeOutputMaterial')
-    a.inputs[0].default_value, a.inputs[1].default_value = (1, .50, .16, 1), 42
-    at, tr, mx_, pw = t.nodes.new('ShaderNodeAttribute'), t.nodes.new('ShaderNodeBsdfTransparent'), t.nodes.new('ShaderNodeMixShader'), t.nodes.new('ShaderNodeMath')
-    at.attribute_name = 'gas'; pw.operation = 'POWER'; pw.inputs[1].default_value = 1.9; t.links.new(at.outputs['Fac'], pw.inputs[0])       # hot at the muzzle, gone at the tips
-    t.links.new(pw.outputs[0], mx_.inputs[0]); t.links.new(tr.outputs[0], mx_.inputs[1]); t.links.new(a.outputs[0], mx_.inputs[2]); t.links.new(mx_.outputs[0], o_.inputs[0])
-    rng = np.random.default_rng(4)
-    v, f, gas = [], [], []
-    for pos, way, size in anim.JETS:                          # a few short tongues of gas out of the muzzle, and out of the ports on top
-        way = np.array(way, float) / np.linalg.norm(way); e1 = np.cross(way, [.3, .1, .9]); e1 /= np.linalg.norm(e1); e2 = np.cross(way, e1)
-        for q in range(16):
-            an, ln, r = rng.uniform(0, 6.28), rng.uniform(.03, .085) * size, rng.uniform(.005, .012) * size ** .6
-            d = way + (e1 * math.cos(an) + e2 * math.sin(an)) * rng.uniform(.05, .55); d /= np.linalg.norm(d)
-            s_ = np.cross(d, e1); s_ /= np.linalg.norm(s_); u = np.cross(s_, d); o0 = np.array(pos, float)
-            b = len(v); v += [tuple(o0 + s_ * r), tuple(o0 - s_ * r * .5 + u * r), tuple(o0 - s_ * r * .5 - u * r), tuple(o0 + d * ln)]; gas += [.75, .75, .75, 0]
-            f += [(b, b + 1, b + 3), (b + 1, b + 2, b + 3), (b + 2, b, b + 3)]
-    me = bpy.data.meshes.new('FlashMesh'); me.from_pydata(v, [], f); me.materials.append(em); me.attributes.new('gas', 'FLOAT', 'POINT').data.foreach_set('value', gas)
-    fo = bpy.data.objects.new('FlashMesh', me); on_bone(fo, rig, 'Gun', col); fo.location = np.array([0, tip, 0]) - PIVOT['Gun']; fo.visible_shadow = False
+    lo = bpy.data.objects.new('MuzzleFlash', l); on_bone(lo, rig, 'Gun', col); lo.location = np.array([0, tip_y + .05, 0]) - PIVOT['Gun']
     # the baked walls cannot be lit any more, so their material is told about the flash
     glow = []
     for m in [m for m in bpy.data.materials if m.name.startswith('Baked')]:
-        n = m.node_tree; N = n.nodes.new; lk = n.links.new
+        n = m.node_tree; N_ = n.nodes.new; lk = n.links.new
         em_ = n.nodes['Lit']; albedo = next(q for q in n.nodes if q.type == 'TEX_IMAGE' and 'albedo' in q.image.filepath)
-        co, ln_, sq, ad, dv, sc_, mx, su = N('ShaderNodeTexCoord'), N('ShaderNodeVectorMath'), N('ShaderNodeMath'), N('ShaderNodeMath'), N('ShaderNodeMath'), N('ShaderNodeVectorMath'), N('ShaderNodeVectorMath'), N('ShaderNodeVectorMath')
+        co, ln_, sq, ad, dv, sc_, mx, su = N_('ShaderNodeTexCoord'), N_('ShaderNodeVectorMath'), N_('ShaderNodeMath'), N_('ShaderNodeMath'), N_('ShaderNodeMath'), N_('ShaderNodeVectorMath'), N_('ShaderNodeVectorMath'), N_('ShaderNodeVectorMath')
         co.object = lo; ln_.operation = 'LENGTH'; lk(co.outputs['Object'], ln_.inputs[0])
         sq.operation = 'POWER'; sq.inputs[1].default_value = 2; lk(ln_.outputs['Value'], sq.inputs[0])
         ad.operation = 'ADD'; ad.inputs[1].default_value = .12; lk(sq.outputs[0], ad.inputs[0])
-        va = N('ShaderNodeValue'); va.name = 'Flash'; dv.operation = 'DIVIDE'; lk(va.outputs[0], dv.inputs[0]); lk(ad.outputs[0], dv.inputs[1])
+        va = N_('ShaderNodeValue'); va.name = 'Flash'; dv.operation = 'DIVIDE'; lk(va.outputs[0], dv.inputs[0]); lk(ad.outputs[0], dv.inputs[1])
         sc_.operation = 'SCALE'; sc_.inputs[0].default_value = (1, .62, .28); lk(dv.outputs[0], sc_.inputs['Scale'])
         mx.operation = 'MULTIPLY'; lk(sc_.outputs[0], mx.inputs[0]); lk(albedo.outputs[0], mx.inputs[1])
         su.operation = 'ADD'; lk(em_.inputs[0].links[0].from_socket, su.inputs[0]); lk(mx.outputs[0], su.inputs[1]); lk(su.outputs[0], em_.inputs[0])
-        glow.append(va.outputs[0]); va.outputs[0].default_value = 0; va.outputs[0].keyframe_insert('default_value', frame=0)
-    lo.data.energy = 0; lo.data.keyframe_insert('energy', frame=0)
-    fo.scale = (0, 0, 0); fo.keyframe_insert('scale', frame=0)
-    for tm in times:
-        k = int(round(tm * anim.FPS)); k += k % 2                # the 30 fps preview sees even frames
-        for fr, e in ((k - 1, 0), (k, 14), (k + 1, 5), (k + 2, 0)):
-            lo.data.energy = e * anim.FLASH; lo.data.keyframe_insert('energy', frame=fr)
-            for q in glow:
-                q.default_value = e * anim.FLASH * .025; q.keyframe_insert('default_value', frame=fr)
-            fo.scale = (e / 14,) * 3; fo.keyframe_insert('scale', frame=fr)
-    # brass
+        glow.append(va.outputs[0])
+
+    def light(fr, e):
+        lo.data.energy = e * E['light']; lo.data.keyframe_insert('energy', frame=fr)
+        for q in glow:
+            q.default_value = e * E['light'] * .025; q.keyframe_insert('default_value', frame=fr)
+    light(0, 0)
+    mats = {n: sprite('FX ' + n, os.path.join(SHEETS, n + '.png'), g, add) for n, g, add in (('flash_front', 4, True), ('flash_side', 4, True), ('spark', 1, True), ('smoke', 8, False))}
+    quad = {}
+    for n, m in mats.items():
+        lo_, hi = ((-.055, .945) if n == 'flash_side' else (-.5, .5))    # a jet starts at the muzzle, the rest sits around its middle
+        me = bpy.data.meshes.new('FX ' + n); me.from_pydata([(-.5, lo_, 0), (.5, lo_, 0), (.5, hi, 0), (-.5, hi, 0)], [], [(0, 1, 2, 3)]); me.materials.append(m)
+        me.uv_layers.new(name='UVMap').data.foreach_set('uv', [0, 0, 1, 0, 1, 1, 0, 1]); quad[n] = me
+
+    def card(n, grid=1, tile=0, power=1.0, tint=(1, 1, 1)):
+        o = bpy.data.objects.new('FX ' + n, quad[n]); col.objects.link(o)
+        o['tile'], o['power'], o['tint'] = where(tile, grid), float(power), [float(q) for q in tint]
+        o.visible_shadow = o.visible_diffuse = o.visible_volume_scatter = False
+        return o
+
+    def where(i, grid):
+        return [(i % grid) / grid, 1 - (i // grid + 1) / grid, 0.0]
+
+    def key(o, fr, **kw):
+        for k, v in kw.items():
+            if k in ('tile', 'power', 'tint'):
+                o[k] = v; o.keyframe_insert(f'["{k}"]', frame=fr)
+            else:
+                setattr(o, k, v); o.keyframe_insert(k, frame=fr)
+
+    def alive(o, a, b):
+        for fr, h in ((min(0, a - 1), True), (a, False), (b, True)):
+            for q in ('hide_render', 'hide_viewport'):
+                setattr(o, q, h); o.keyframe_insert(q, frame=fr)
+
+    def steps(o, props):                                           # these values jump, they do not blend
+        for fc in curves(o):
+            if any(p in fc.data_path for p in props):
+                fc.keyframe_points.foreach_set('interpolation', np.zeros(len(fc.keyframe_points), int))
+
+    def curves(o):
+        ac = o.animation_data.action; return [f for la in ac.layers for st in la.strips for cb in st.channelbags for f in cb.fcurves] if hasattr(ac, 'layers') and len(ac.layers) else list(ac.fcurves)
+
+    def face(p, roll=0.0):                                         # a card at p that looks at the camera
+        z = (cam.matrix_world.translation - p).normalized(); x = Vector((0, 0, 1)).cross(z).normalized(); y = z.cross(x)
+        M = Matrix((x, y, z)).transposed().to_4x4() @ Matrix.Rotation(roll, 4, 'Z'); M.translation = p; return M
+
+    def along(p, d, w, h):                                         # a card that runs along d and turns its flat side to the camera
+        y = Vector(d).normalized(); c = cam.matrix_world.translation - p; z = (c - y * c.dot(y)).normalized(); x = y.cross(z)
+        M = Matrix((x, y, z)).transposed().to_4x4() @ Matrix.Diagonal((w, h, 1, 1)); M.translation = p; return M
+
+    def fire(n, M, k, power, tile, grow=1.0):                      # rides on the gun; two frames of white heat, then two of dying orange gas
+        for a, b, pw, tint, g in ((k, k + 2, power, (1, 1.62, .36), 1.0), (k + 2, k + 4, .30, (1, .95, .16), 1.10 * grow)):
+            o = card(n, 4, tile, pw, tint); on_bone(o, rig, 'Gun', col, link=False); o.matrix_world = M @ Matrix.Scale(g, 4); alive(o, a, b)
+            tile = (tile + 5) % 16
+
+    def puff(p, v, k, size, grow, life, cover, rise=.10, hot=0.0, drag=3.2):
+        if k >= end or life < 6:
+            return
+        o = card('smoke', 8, 0, cover); M = face(p, rng.uniform(0, 6.28)); o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = M.to_quaternion()
+        spin = rng.uniform(-.25, .25)
+        for i in range(0, life + 1, 3):
+            t = i / anim.FPS; q = p + v * ((1 - math.exp(-drag * t)) / drag) + Vector((spin * .05 * t, 0, rise * t * min(1, t * 2)))
+            s = size + (grow - size) * (1 - math.exp(-3.2 * t))
+            key(o, k + i, location=q, scale=(s, s, s))
+        for i in range(0, life + 1, 2):
+            f = i / life; key(o, k + i, tile=where(min(63, int(f * 63)), 8), power=float(cover * min(1, (life - i) / (life * .4))))
+        base = np.array(E['smoke_colour'])
+        for i, h in ((0, hot), (2, hot * .25), (4, 0)):           # the first smoke is lit by the flash
+            key(o, k + i, tint=[float(q) for q in base + h * np.array([1.6, .75, .28])])
+        steps(o, ('tile', 'tint')); alive(o, k, min(k + life, end + 1))
+
+    def grain(p, v, k, life):                                      # glowing powder
+        o = card('spark', 1, 0, 1); o.rotation_mode = 'QUATERNION'; pos, vel = p.copy(), v.copy()
+        for i in range(life + 1):
+            M = along(pos, vel, rng.uniform(.0022, .0042), min(.11, vel.length * .0125)); a, q, s = M.decompose()
+            key(o, k + i, location=a, rotation_quaternion=q, scale=s, power=float(E['spark_power'] * (1 - i / life) ** 1.4 * rng.uniform(.6, 1.2)))
+            vel *= .90; vel.z -= 9.81 / anim.FPS; vel += Vector(rng.normal(0, .12, 3)); pos = pos + vel / anim.FPS
+        steps(o, ('power', 'rotation')); alive(o, k, min(k + life, end + 1))
+
+    frames = sorted(frames)
+    for i, k in enumerate(frames):
+        sc.frame_set(k); T, Q = tip.matrix_world.copy(), port.matrix_world.copy(); R = T.to_3x3().normalized(); p0 = T.translation
+        s = rng.uniform(.82, 1.18)
+        fire('flash_front', face(p0 + R @ Vector((0, E['front'] * .10, 0)), rng.uniform(0, 6.28)) @ Matrix.Scale(E['front'] * s, 4), k, E['power'], int(rng.integers(16)))
+        for pos, way, size in E['jets']:
+            z = size * s * rng.uniform(.85, 1.15); fire('flash_side', along(p0 + R @ Vector(pos), R @ Vector(way), z, z), k, E['power'], int(rng.integers(16)))
+        for f_, e in ((k - 1, 0), (k, 14 * s), (k + 1, 6.5 * s), (k + 2, 1.7 * s), (k + 3, .8), (k + 4, 0)):
+            light(f_, e)
+        ahead = R @ Vector((0, 1, 0))
+        for _ in range(E['smoke']):                                # a cloud in front of the barrel
+            v = R @ Vector((rng.normal(0, .42), rng.uniform(.5, 3.4), rng.normal(.12, .34)))
+            puff(p0 + ahead * rng.uniform(.01, .10), v, k, E['front'] * .35, E['front'] * rng.uniform(.9, 1.7), int(rng.uniform(26, 58)), E['cover'] * rng.uniform(.6, 1.1), hot=E['power'] * .05)
+        for _ in range(E['port_smoke']):                           # gas out of the port, together with the case
+            puff(Q.translation.copy(), R @ Vector((rng.uniform(.5, 1.3), rng.normal(-.1, .2), rng.uniform(.25, .8))), k + 2, .022, rng.uniform(.09, .17), int(rng.uniform(20, 40)), E['cover'] * .8)
+        for _ in range(int(rng.integers(E['sparks'][0], E['sparks'][1] + 1))):
+            j = E['jets'][int(rng.integers(len(E['jets'])))]; d = Vector(j[1]).normalized() + Vector(rng.normal(0, .26, 3))
+            grain(p0 + R @ Vector(j[0]), R @ (d * rng.uniform(3.5, 11)), k, int(rng.integers(4, 13)))
+        nxt = frames[i + 1] if i + 1 < len(frames) else 10 ** 6
+        if nxt - k > 21:                                           # the barrel keeps smoking when the shooting stops
+            for q in range(E['wisps']):
+                f_ = k + 7 + q * 5
+                if f_ >= min(nxt, end):
+                    break
+                sc.frame_set(f_); T = tip.matrix_world.copy()
+                puff(T.translation.copy(), T.to_3x3().normalized() @ Vector((rng.normal(0, .03), .10, 0)) + Vector((0, 0, .16)), f_, .018, rng.uniform(.08, .15), int(rng.uniform(34, 60)), E['cover'] * .75 * (1 - q / E['wisps']), rise=.22, drag=1.6)
+
+
+def cases(rig, frames):
+    """the empty cases, thrown out to the right and bouncing off the wall and the floor"""
+    from rig import anim
+    from mathutils import Vector
+    col = bpy.data.collections['Preview Set']; sc = bpy.context.scene; port = bpy.data.objects['PortPoint']
     br = plain('Brass', (.78, .50, .20), .24, 1, .15)
-    S = anim.solve(reel)['Gun']
     prof = [(0, 4.6), (1.2, 4.75), (1.3, 4.2), (2.6, 4.2), (3, 4.75), (36, 4.5), (39, 3.15), (45, 3.15), (45, 2.8), (30, 2.8)]
     seg = 14
     vv = [(r * anim.CASE[0] * math.cos(6.2832 * j / seg) * .001, (y - 22) * anim.CASE[1] * .001, r * anim.CASE[0] * math.sin(6.2832 * j / seg) * .001) for y, r in prof for j in range(seg)]
     ff = [(i * seg + j, i * seg + (j + 1) % seg, (i + 1) * seg + (j + 1) % seg, (i + 1) * seg + j) for i in range(len(prof) - 1) for j in range(seg)] + [tuple(range(seg))[::-1]]
     cm = bpy.data.meshes.new('Case'); cm.from_pydata(vv, [], ff); cm.materials.append(br); cm.polygons.foreach_set('use_smooth', [True] * len(ff))
-    for q, tm in enumerate(times):
-        k = int(round((tm + .040) * anim.FPS))
-        y = math.radians(yaw[k]); Rz = np.array([[math.cos(y), -math.sin(y), 0], [math.sin(y), math.cos(y), 0], [0, 0, 1]])
-        G = np.eye(4); G[:3, :3] = Rz; G[:3, 3] = P[k]; G = G @ S[k]
-        p0, vel = (G @ np.array([*anim.PORT, 1]))[:3], G[:3, :3] @ np.array([2.3 + .3 * (q % 3), -.55 + .2 * (q % 2), 1.25 - .15 * (q % 3)])
+    for q, k0 in enumerate(sorted(frames)):
+        k = k0 + 2; sc.frame_set(k); G = port.matrix_world.copy()
+        pos, vel = np.array(G.translation), np.array(G.to_3x3().normalized() @ Vector((2.3 + .3 * (q % 3), -.55 + .2 * (q % 2), 1.25 - .15 * (q % 3))))
         o = bpy.data.objects.new(f'Case{q}', cm); col.objects.link(o)
         o.rotation_mode = 'XYZ'
         o.scale = (0, 0, 0); o.keyframe_insert('scale', frame=k - 1); o.scale = (1, 1, 1); o.keyframe_insert('scale', frame=k)
-        z, pos, dt = 0, p0.copy(), 1 / anim.FPS
+        dt = 1 / anim.FPS
         for i in range(60):
             o.location = pos; o.rotation_euler = (i * .55 + q, i * .23, math.pi / 2 + i * .41)
             o.keyframe_insert('location', frame=k + i); o.keyframe_insert('rotation_euler', frame=k + i)
             vel[2] -= 9.81 * dt; pos = pos + vel * dt
             if pos[0] > W / 2 - .01: vel[0] *= -.35; pos[0] = W / 2 - .01
             if pos[2] < .006: vel *= [.5, .5, -.35]; pos[2] = .006
+
+
+def shots(rig, reel):
+    """fire, smoke, light and flying cases for every shot in the take"""
+    from rig import anim
+    even = lambda t: (lambda k: k + k % 2)(int(round(t * anim.FPS)))      # the 30 fps preview sees even frames
+    fr = [even(t) for t, e in reel.ev if e == 'shot']
+    effects(rig, fr, reel.n - 1); cases(rig, fr)
 
 
 def _rest(rig, name):

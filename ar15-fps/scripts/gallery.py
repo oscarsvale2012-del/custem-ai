@@ -9,25 +9,46 @@ PLAN = [('PULL OUT', 'Equip', None, 1, 0), ('IDLE', 'Idle', 2.0, 1, 0), ('WALK',
         ('RELOAD', 'Reload', None, 1, 0), ('RELOAD, EMPTY MAGAZINE', 'ReloadEmpty', None, 1, 0)]
 
 
+LEAD, TAIL = 10, 56      # frames before the first and after the third shot
+
+
+def rig_curves(act):
+    return [f for la in act.layers for st in la.strips for cb in st.channelbags for f in cb.fcurves]
+
+
 def render():
-    import bpy, time, rig
+    import bpy, time, rig, world
     out = sys.argv[3]; w = int(sys.argv[4]) if len(sys.argv) > 4 else 640; s = int(sys.argv[5]) if len(sys.argv) > 5 else 5
     os.makedirs(out, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=sys.argv[2])
     sc = bpy.context.scene; ob = bpy.data.objects['Viewmodel']; r = sc.render
     r.resolution_x, r.resolution_y = w, w * 9 // 16; sc.cycles.samples = s; sc.cycles.denoising_quality = 'FAST'; r.motion_blur_shutter = 1.0
     r.image_settings.file_format, r.image_settings.color_mode = 'PNG', 'RGB'
-    # the flashes in the file belong to the preview take; here a shot is always frame 0 of its clip
-    fo, lo = bpy.data.objects['FlashMesh'], bpy.data.objects['MuzzleFlash']
-    glow = [m.node_tree for m in bpy.data.materials if m.node_tree and m.node_tree.nodes.get('Flash')]
-    for q in (fo, lo.data, *glow):
-        q.animation_data_clear()
-    for q in [o for o in bpy.data.objects if o.name.startswith('Case')]:
-        q.hide_render = True
+    # the shots in the file belong to the preview take; here come new ones: three in a row, then a moment for the smoke
+    lib = rig.anim.library()
+    for o in [o for o in bpy.data.objects if o.name.startswith(('FX ', 'Case', 'MuzzleFlash', 'Tip', 'PortPoint'))]:
+        bpy.data.objects.remove(o)
+    for g in [m.node_tree for m in bpy.data.materials if m.node_tree and m.node_tree.nodes.get('Flash')]:
+        g.animation_data_clear(); g.nodes['Flash'].outputs[0].default_value = 0
+    seq, at, when = bpy.data.actions['Fire'].copy(), {}, []
+    seq.name = 'Shots'; rig.assign(ob, seq); base = 10
+    for q in ('Fire', 'AimFire'):
+        n = int(round(lib[q].dur * 60 / 2)) * 2; at[q] = (base, LEAD + 3 * n + TAIL); when += [base + LEAD + j * n for j in range(3)]; base += 1000
+    parts = {q: {(c.data_path, c.array_index): c for c in rig_curves(bpy.data.actions[q])} for q in at}
+    for c in rig_curves(seq):
+        t, v = [], []
+        for q, (b, ln) in at.items():
+            f = parts[q][(c.data_path, c.array_index)]; n = (ln - TAIL - LEAD) // 3
+            for i in range(ln + 1):
+                j = i - LEAD; t.append(float(b + i)); v.append(f.evaluate(n if j < 0 or j >= 3 * n else j % n))
+        c.keyframe_points.clear(); c.keyframe_points.add(len(t)); c.keyframe_points.foreach_set('co', [x for p in zip(t, v) for x in p])
+        c.keyframe_points.foreach_set('interpolation', [1] * len(t)); c.update()
+    sc.frame_end = base; world.effects(ob, when, base); world.cases(ob, when)
     info = {}
     for label, name, sec, rep, v in PLAN:
-        act = bpy.data.actions[name]; n = int(round(rig.anim.library()[name].dur * 60)) if not info.get(name) else info[name]
-        n = min(n, int(sec * 60)) if sec else n
+        shot = name in at
+        act = seq if shot else bpy.data.actions[name]; n = at[name][1] if shot else int(round(lib[name].dur * 60))
+        n = min(n, int(sec * 60)) if sec else n; b0 = at[name][0] if shot else 0
         info[name] = n
         rig.assign(ob, act)
         if v:
@@ -37,11 +58,7 @@ def render():
             if os.path.exists(p):
                 continue
             open(p, 'w').close()
-            on = 1.0 if 'Fire' in name and f == 0 else 0.0
-            fo.scale = (on,) * 3; lo.data.energy = 14 * rig.anim.FLASH * on
-            for g in glow:
-                g.nodes['Flash'].outputs[0].default_value = 14 * rig.anim.FLASH * .025 * on
-            t = time.time(); sc.frame_set(f); r.filepath = p; bpy.ops.render.render(write_still=True); print('FRAME', name, f, f'{time.time() - t:.1f}s', flush=True)
+            t = time.time(); sc.frame_set(b0 + f); r.filepath = p; bpy.ops.render.render(write_still=True); print('FRAME', name, f, f'{time.time() - t:.1f}s', flush=True)
     json.dump(info, open(os.path.join(out, 'info.json'), 'w'))
     print('DONE')
 
@@ -56,12 +73,14 @@ def film():
     seq, ev, segs = [], [], []
     for label, name, sec, rep, v in PLAN:
         fs = sorted(glob.glob(os.path.join(src, f'{name}_*.png')))
-        for k in range(rep):
+        for k in range(1):
             t0 = len(seq) / 30
-            ev += [(t0 + t, e) for e, t in lib[name].events.items() if t < len(fs) / 30]
+            if rep > 1:                                          # three shots in one piece
+                n = int(round(lib[name].dur * 60 / 2)) * 2; ev += [(t0 + (LEAD + j * n) / 60 + t, e) for j in range(rep) for e, t in lib[name].events.items()]
+            else: ev += [(t0 + t, e) for e, t in lib[name].events.items() if t < len(fs) / 30]
             segs.append((name if v else 'Idle', t0, len(fs) / 30))
             seq += [(f, label) for f in fs]
-        hold = 8 if name in ('Equip', 'Reload', 'ReloadEmpty', 'Fire') else 0                 # a breath before the next one
+        hold = 8 if name in ('Equip', 'Reload', 'ReloadEmpty') else 0                 # a breath before the next one
         seq += [(fs[-1], label)] * hold
     dur = len(seq) / 30
     wav = out + '.wav'; sounds.save(wav, sounds.track(sorted(ev), segs, dur, sounds.PISTOL if J['gun'] == 'Deagle' else sounds.SOUNDS))
