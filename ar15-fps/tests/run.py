@@ -223,7 +223,9 @@ def jiggle(gunpart, anim):
         g.setSpeed(15); a = run(.6, h, off); g.setSpeed(0); return np.concatenate([a, run(2.5, h, off)])
     d = (take(1, 1 / 240, go) - take(0, 1 / 240, go))[:, 2]; k = int(.6 * 240)
     ok('starting to run holds the gun back, stopping throws it forward', .03 < d[:k].max() < .4 and -.4 < d[k:].min() < -.03 and abs(d[-1]) < .01 and np.abs(np.diff(d)).max() < .02, f'{d[:k].max():.3f} back, {-d[k:].min():.3f} forward, rest {d[-1]:+.4f} studs')
-    S.JiggleAmount = 1
+    # raising the sights in the middle of a strafe: nothing jumps
+    S.JiggleAmount = 1; g.setSpeed(15); run(.15, 1 / 240); g.press('MouseButton2'); a = run(.7, 1 / 240, off); g.release('MouseButton2'); g.setSpeed(0); run(1.5)
+    ok('aiming while running does not make it jump', np.abs(np.diff(a[:, :3], axis=0)).max() < .06, f'biggest step in 1/240 s {np.abs(np.diff(a[:, :3], axis=0)).max():.3f} studs')
 
 
 def both():
