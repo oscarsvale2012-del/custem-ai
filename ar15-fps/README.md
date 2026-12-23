@@ -71,8 +71,9 @@ Roblox checks every picture that is imported. There is still shooting in the gam
 | `roblox/FPS_Models.glb` | all 3D models and pictures in one file: both guns, arms, corridor, door, bullet holes, cracks |
 | `roblox/FPS_Guns.rbxmx` | all scripts and animations, for your own game |
 | `roblox/sounds/`, `roblox/textures/` | sounds and pictures as single files |
+| `guns_in_the_game.mp4` | both guns as the game moves them: the real scripts, drawn by Blender |
 | `renders/` | pictures of the range |
-| `suppressor_and_scope.mp4`, `all_animations_ar15.mp4`, `all_animations_deagle.mp4` | the animations through the first-person bodycam |
+| `suppressor_and_scope.mp4`, `all_animations_ar15.mp4`, `all_animations_deagle.mp4` | every single animation with its name (made with the older, darker gun colours) |
 | `ar15_fps.blend`, `deagle_fps.blend` | the Blender scenes: rig, camera, animations (Blender 5.3 or newer) |
 | `roblox/*_Rig_Animated.fbx` | the skinned rigs with every clip, for other programs |
 
@@ -137,6 +138,7 @@ The aim climbs as well and comes back down. If you pull the mouse down against i
 
 ```
 python scripts/gun.py    work textures 2048                 # model, unwrap, bake (GUN=deagle in front of a command does the Deagle)
+COLOURS=1 python scripts/gun.py work textures 2048           # after changing colours in mats.py: takes a minute instead of twenty
 python scripts/r6arms.py work textures                      # arms
 python scripts/bake_world.py corridor 4096                  # preview corridor with its light baked in
 python scripts/effects.py roblox/textures/Effects           # flames and smoke
