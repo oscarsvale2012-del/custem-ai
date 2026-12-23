@@ -39,7 +39,7 @@ def flat(name, color, rough=.8, metal=0., alpha=1., image=None, glow=0., tint=(1
     if image:
         t = m.node_tree.nodes.new('ShaderNodeTexImage'); t.image = image; t.extension = 'CLIP'; x = m.node_tree.nodes.new('ShaderNodeVectorMath'); x.operation = 'MULTIPLY'; x.inputs[1].default_value = tint; m.node_tree.links.new(t.outputs[0], x.inputs[0]); m.node_tree.links.new(x.outputs[0], p.inputs['Base Color']); m.node_tree.links.new(t.outputs[1], p.inputs['Alpha'])
         if glow:                                                         # a screen cannot get brighter than white: that is what turns a bright orange into yellow
-            y = m.node_tree.nodes.new('ShaderNodeVectorMath'); y.name = 'glow'; y.operation = 'SCALE'; y.inputs['Scale'].default_value = glow; z = m.node_tree.nodes.new('ShaderNodeVectorMath'); z.operation = 'MINIMUM'; z.inputs[1].default_value = (2.4, 2.4, 2.4)
+            y = m.node_tree.nodes.new('ShaderNodeVectorMath'); y.name = 'glow'; y.operation = 'SCALE'; y.inputs['Scale'].default_value = glow; z = m.node_tree.nodes.new('ShaderNodeVectorMath'); z.operation = 'MINIMUM'; z.inputs[1].default_value = (2.4, 2.0, 1.4)
             m.node_tree.links.new(x.outputs[0], y.inputs[0]); m.node_tree.links.new(y.outputs[0], z.inputs[0]); m.node_tree.links.new(z.outputs[0], p.inputs['Emission Color']); p.inputs['Emission Strength'].default_value = 1; p.inputs['Base Color'].default_value = (0, 0, 0, 1)
             for l in list(p.inputs['Base Color'].links): m.node_tree.links.remove(l)
     return m

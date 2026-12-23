@@ -1,9 +1,9 @@
 """Films the real game scripts: they run in the stand-in for Roblox and Blender draws what they do.
 python film.py record NAME take.json            NAME: rifle, pistol, move (see below)
 python film.py render take.json frames_dir width height samples [first last step]
-python film.py cut out.mp4 WxH take.json frames_dir [take.json frames_dir ...]
-The sound of the shots is made here, it is not one of the sounds in the game. Smoke is left out: Roblox draws that by itself."""
-import sys, os, json, math, glob, subprocess, numpy as np
+python film.py cut out.mp4 WxH take.json frames_dir first last [take.json frames_dir first last ...]
+The sounds are the ones from scripts/sounds.py, not the ones the game plays from Roblox. Smoke is left out: Roblox draws that by itself."""
+import sys, os, re, json, math, subprocess, numpy as np
 H = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [H, H + '/../scripts']
 FPS, SUB = 30, 4
 
@@ -140,14 +140,28 @@ def render(take, out, w, h, spp, first=0, last=None, step=1):
         sc.view_settings.exposure = exposure; sc.render.filepath = f'{out}/{f:04d}.png'; bpy.ops.render.render(write_still=True)
 
 
-def cut(out, size, *pairs):
+def heard(name, J):
+    """when what can be heard in a take: the shots, what the hands do (the times stand in the clips), the steps"""
+    plan, clips = TAKES[name][3], H + '/../roblox/src/Weapons/%s/Clips/' % J['gun']; out = [(t, 'shot') for t in J['shots']]
+    for clip, t0 in [('Equip', 0)] + [('Reload', q[0]) for q in plan if q[1:3] == ('press', 'R')]:
+        out += [(t0 + float(t), e) for e, t in re.findall(r'(\w+) = ([\d.]+)', re.search(r'events = \{(.*?)\}', open(clips + clip + '.lua').read())[1])]
+    go = [(q[0], q[2]) for q in plan if q[1] == 'go'] + [(TAKES[name][0], 0)]
+    return out, [('Walk' if v < 12 else 'Run' if v < 20 else 'Sprint', t, t1 - t) for (t, v), (t1, _) in zip(go, go[1:]) if v]
+
+
+def cut(out, size, *q):
     import cv2, post, sounds
-    W, Hh = map(int, size.split('x')); rng = np.random.default_rng(1); rate = 44100; pieces = []
-    p = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', size, '-r', str(FPS), '-i', '-', '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], stdin=subprocess.PIPE); k = 0
-    for take, d in zip(pairs[::2], pairs[1::2]):
-        for f in sorted(glob.glob(d + '/*.png')):
-            i = cv2.imread(f).astype(np.float32) / 255; i = i if i.shape[1] == W else cv2.resize(i, (W, Hh), interpolation=cv2.INTER_CUBIC); p.stdin.write(post.finish(i, k / FPS, rng).tobytes()); k += 1
-    p.stdin.close(); p.wait(); print('video', k, 'frames', os.path.getsize(out) // 1024, 'KB')
+    W, Hh = map(int, size.split('x')); rng = np.random.default_rng(1); events, segs, k = [], [], 0; takes = []
+    for take, d, a, b in zip(q[::4], q[1::4], map(int, q[2::4]), map(int, q[3::4])):
+        J = json.load(open(take)); e, s = heard(os.path.basename(take)[:-5], J); at = k / FPS - a / FPS; end = (k + b - a) / FPS
+        events += [(t + at, n, ) for t, n in e if k / FPS <= t + at < end]; segs += [(n, max(t + at, k / FPS), t + at + l - max(t + at, k / FPS)) for n, t, l in s if t + at + l > k / FPS]; takes.append((J['gun'], k / FPS, end, d, a, b)); k += b - a
+    one = lambda gun: [(t, n) for t, n in events if any(g == gun and a <= t < b for g, a, b, *_ in takes)]
+    x = sounds.track(one('AR15'), segs, k / FPS) + sounds.track(one('Deagle'), [], k / FPS, sounds.PISTOL); wav = out + '.wav'; sounds.save(wav, x / max(1, abs(x).max()))
+    p = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', size, '-r', str(FPS), '-i', '-', '-i', wav, '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', out], stdin=subprocess.PIPE); n = 0
+    for *_, d, a, b in takes:
+        for f in range(a, b):
+            i = cv2.imread(f'{d}/{f:04d}.png').astype(np.float32) / 255; i = i if i.shape[1] == W else cv2.resize(i, (W, Hh), interpolation=cv2.INTER_CUBIC); p.stdin.write(post.finish(i, n / FPS, rng).tobytes()); n += 1
+    p.stdin.close(); p.wait(); os.remove(wav); print('film', n, 'frames', os.path.getsize(out) // 1024, 'KB')
 
 
 if __name__ == '__main__':

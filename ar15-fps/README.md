@@ -156,5 +156,5 @@ python tests/run.py AR15 ; python tests/run.py Deagle ; python tests/run.py both
 python tests/play.py glass ; python tests/play.py door ; python tests/play.py server ; python tests/play.py calm ; python tests/play.py look ; python tests/play.py plain ; python tests/play.py cloud
 python tests/publish.py
 
-python tests/film.py record rifle rifle.json ; python tests/film.py render rifle.json frames 960 540 24 ; python tests/film.py cut film.mp4 1280x720 rifle.json frames      # a film of the game scripts at work
+python tests/film.py record rifle rifle.json ; python tests/film.py render rifle.json frames 960 540 24 ; python tests/film.py cut film.mp4 1280x720 rifle.json frames 0 338      # a film of the game scripts at work
 ```
