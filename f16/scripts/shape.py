@@ -37,7 +37,7 @@ def body_f(s, x, z):
     z0, w, hu, hl, nu, nl, yc, zc, tc, sw, st = TI(s); up = z >= z0; h = np.where(up, hu, hl); n = np.where(up, nu, nl); x = np.abs(x)
     r = ((x / w) ** n + (np.abs(z - z0) / h) ** n) ** (1 / n); f = (r - 1) * min(w, hu, hl)
     if sw > .02: hs = (st - .25); q = ((x / sw) ** 2.0 + (np.abs(z - .25) / hs) ** 2.0) ** .5; f = smin(f, (q - 1) * min(sw, hs), .16)
-    if yc > w * .9: t = tc * np.clip(1 - x / yc, 0, 1) ** .8 + .004; f = smin(f, np.maximum(np.abs(z - zc) - t, x - yc), .13 * np.clip((yc - w * .9) / .3, 0, 1) + .002)
+    if yc > w * .9: t = tc * np.clip(1 - x / yc, 0, 1) ** .8 + .004; f = smin(f, np.maximum(np.abs(z - zc) - t, x - yc), .13 * np.clip((yc - w) / .38, 0, 1) + .003)
     return f
 
 
@@ -52,7 +52,7 @@ K0, M0 = 16, 60                                   # point numbers on the half ou
 def ring(s, m=M0):
     """half outline from the top middle to the bottom middle (2 m + 1 points)"""
     p = TI(s); c = p[0]; yc, zc, w, hu, nu = p[6], p[7], p[1], p[2], p[4]; ch = yc > w * .9; e = np.arctan2(zc - c, max(yc, w)) if ch else 0.; g = 1.9 if yc > w * 1.04 else 1.15
-    x = float(CI(np.clip(s, 2.93, 6.55))[1]) + .012 if s > 2.9 else .452 * w / .575; x = min(x, .80 * w); z = c + hu * (1 - (x / w) ** nu) ** (1 / nu); k = np.arctan2(z - c, x)
+    x = max(float(CI(np.clip(s, C0, C1))[0]) + .010, .025) if s > C0 else min(.025 + (C0 - s) * .5, .26); x = min(x, .80 * w); z = c + hu * (1 - (x / w) ** nu) ** (1 / nu); k = np.arctan2(z - c, x)
     t = np.linspace(0, 1, K0 + 1); u1 = np.pi / 2 - (np.pi / 2 - k) * t; t = np.linspace(0, 1, m - K0 + 1)[1:]; u2 = k + (e - k) * (1 - (1 - t) ** g); t = np.linspace(0, 1, m + 1)[1:]; dn = e - (e + np.pi / 2) * t ** g; return polar(body_f, s, c, np.r_[u1, u2, dn])
 
 
@@ -92,8 +92,16 @@ def wing(root, tip, n, thick=(.04, .04), camber=.0, bow=None, m=34, cap=True):
 SWEEP = np.tan(np.radians(40)); LE = lambda y: 6.30 + SWEEP * y; TE = 11.27
 
 
-def canopy_ring(s, m=36):
-    z0, w, h = CI(s); a = np.linspace(0, np.pi, m); return np.c_[-w * np.cos(a) * (1 + .055 * np.sin(a) ** .8 * np.clip((s - 3.1) / .6, 0, 1)), np.full(m, s), z0 + h * np.sin(a) ** .93]
+# ---- canopy: s, half width of its foot, height of its top line
+C = np.array([[2.95, .015, .432], [2.99, .105, .452], [3.06, .165, .492], [3.20, .238, .568], [3.40, .300, .668], [3.70, .360, .800], [4.00, .398, .910], [4.35, .425, 1.010], [4.75, .438, 1.072], [5.15, .440, 1.086], [5.55, .436, 1.062], [5.95, .424, 1.006], [6.30, .402, .930], [6.62, .372, .850]]); CI = PC(C[:, 0], C[:, 1:]); C0, C1 = 2.95, 6.62
 
 
-C = np.array([[2.93, .440, .020, .004], [3.00, .440, .115, .045], [3.15, .436, .205, .135], [3.40, .428, .300, .262], [3.70, .418, .368, .392], [4.00, .410, .408, .500], [4.35, .404, .430, .592], [4.75, .402, .440, .648], [5.15, .404, .438, .650], [5.55, .412, .424, .606], [5.95, .430, .392, .532], [6.30, .455, .345, .452], [6.55, .470, .300, .392]]); CI = PC(C[:, 0], C[:, 1:])
+def canopy_ring(s, m=36, off=0., a0=0.):
+    """glass outline at station s from the right foot over the top to the left foot"""
+    w, zt = CI(s); z0 = foot(s); a = np.linspace(a0, np.pi - a0, m); q = np.clip((s - 3.1) / .9, 0, 1); x = (w + off) * np.cos(a) * (1 + .045 * q * np.sin(a) ** .8); return np.c_[x, np.full(m, s), z0 + (max(zt - z0, .004) + off) * np.sin(a) ** (.94)]
+
+
+def foot(s): return ring(s)[K0][1]
+
+
+def glass_z(x, s): w, zt = CI(np.clip(s, C0, C1)); z0 = foot(np.clip(s, C0, C1)); return z0 + max(zt - z0, 0) * max(0, 1 - (x / max(w, 1e-4)) ** 2) ** .47

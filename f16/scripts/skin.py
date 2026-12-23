@@ -4,7 +4,7 @@ import numpy as np, cv2, sys, os
 from PIL import Image, ImageDraw, ImageFont
 import shape as F
 HERE = os.path.dirname(os.path.abspath(__file__)); PPM = 585                                                    # pixels per metre
-UP, LOW, RAD = np.array([84, 88, 92.]), np.array([112, 117, 121.]), np.array([98, 101, 104.])                   # top grey, lower grey, nose cone
+UP, LOW, RAD = np.array([72, 76, 80.]), np.array([102, 107, 111.]), np.array([90, 93, 96.])                   # top grey, lower grey, nose cone
 rng = np.random.default_rng(16)
 
 
@@ -16,7 +16,7 @@ def noise(h, w, sx, sy, seed):
 class Skin:
     def __init__(s, name, x0, x1, y0, y1, mirror=False, base=UP, ppm=PPM, to=None):
         s.name, s.x0, s.x1, s.y0, s.y1, s.mir, s.p = name, x0, x1, y0, y1, mirror, ppm; s.w, s.h = round((x1 - x0) * ppm), round((y1 - y0) * ppm); s.to = to
-        s.lines = np.zeros((s.h, s.w), np.uint8); s.dots = np.zeros_like(s.lines); s.col = np.ones((s.h, s.w, 3), np.float32) * np.array(base, np.float32); s.tone = np.ones((s.h, s.w), np.float32); s.up = np.zeros((s.h, s.w), np.float32); s.rough = np.full((s.h, s.w), .50, np.float32); s.ink = np.zeros((s.h, s.w), np.float32); s.inkcol = np.zeros((s.h, s.w, 3), np.float32); s.dirt = np.zeros((s.h, s.w), np.float32); s.n = 0
+        s.lines = np.zeros((s.h, s.w), np.uint8); s.dots = np.zeros_like(s.lines); s.col = np.ones((s.h, s.w, 3), np.float32) * np.array(base, np.float32); s.tone = np.ones((s.h, s.w), np.float32); s.up = np.zeros((s.h, s.w), np.float32); s.rough = np.full((s.h, s.w), .50, np.float32); s.ink = np.zeros((s.h, s.w), np.float32); s.inkcol = np.zeros((s.h, s.w, 3), np.float32); s.dirt = np.zeros((s.h, s.w), np.float32); s.n = 0; s.flip = False; s.wrap = False
 
     def px(s, x, y): return ((s.x1 - x) if s.mir else (x - s.x0)) * s.p, (s.y1 - y) * s.p
     def P(s, pts): q = [s.px(*(s.to(*a) if s.to else a)) for a in pts]; return np.round(np.array(q) * 16).astype(np.int32)
@@ -73,6 +73,8 @@ class Skin:
     def paste(s, k, cx, cy, col, a):
         x0, y0 = int(cx - k.shape[1] / 2), int(cy - k.shape[0] / 2); X0, Y0, X1, Y1 = max(0, x0), max(0, y0), min(s.w, x0 + k.shape[1]), min(s.h, y0 + k.shape[0])
         if X1 <= X0 or Y1 <= Y0: return
+        if s.flip: k = k[::-1]
+        if s.wrap: k = k[:, ::-1] if cy > s.h / 2 else k[::-1]
         q = np.zeros((s.h, s.w), np.float32); q[Y0:Y1, X0:X1] = k[Y0 - y0:Y1 - y0, X0 - x0:X1 - x0]; s.stamp(q, col, a)
 
     def star(s, x, y, r, rot=0, e=(), col=(50, 53, 56), gap=None):
@@ -95,7 +97,7 @@ class Skin:
         t = s.tone * (1 + .022 * n1 + .010 * n2 + .009 * n3 + .017 * streak * st + .07 * patch) * (1 - .10 * halo * np.clip(.7 + .5 * n1, 0, 1.4) - .05 * wide * np.clip(.4 + .8 * n1, 0, 1.4)); c = s.col * t[..., None]
         worn = np.clip(1 - .16 * np.clip(n2 + .6 * n3 - .6, 0, 2) - .06 * st * streak, .35, 1); k = np.clip(s.ink * worn, 0, 1)[..., None]; c = c * (1 - k) + s.inkcol / np.maximum(s.ink, 1e-3)[..., None] * k * (1 + .02 * n1[..., None])
         d = np.clip(s.dirt * (1 + .35 * n1 + .25 * st), 0, .92)[..., None]; c = c * (1 - d) + np.array([34, 34, 35.]) * d; c *= (1 - .62 * L - .22 * D * (1 - L))[..., None]; hg = 1 - np.clip(B(L, .0022) * 1.0, 0, 1) - .34 * np.clip(D, 0, 1) + .55 * s.up
-        r = np.clip(s.rough + .035 * n1 + .025 * n2 - .02 * st * streak + .10 * d[..., 0] + .12 * L, .12, .95)
+        r = np.clip(s.rough + .018 * n1 + .007 * n2 - .02 * st * streak + .10 * d[..., 0] + .12 * L, .12, .95)
         for q, a in (('c', np.clip(c, 0, 255)[..., ::-1]), ('h', np.clip(hg / 1.7, 0, 1) * 255), ('r', r * 255)):
             a = a.astype(np.uint8); a = cv2.resize(a, None, fx=sz, fy=sz, interpolation=cv2.INTER_AREA) if sz != 1 else a; cv2.imwrite(f'{out}/{s.name}_{q}.png', a, [cv2.IMWRITE_PNG_COMPRESSION, 2])
         print(s.name, w, h)
@@ -174,7 +176,7 @@ def duct():
     for g in (0, 1): f = (lambda c: c) if g else (lambda c: 1 - c); a, b = sorted((f(.53), f(.70))); k.box(7.30, a, 8.78, b, r=.05, screws=0, mm=4); k.box(7.40, a + .02, 8.68, b - .02, r=.05, screws=.05); [k.box(s0, min(f(.60), f(.70)), s1, max(f(.60), f(.70)), r=.04) for s0, s1 in ((5.1, 5.65), (5.75, 6.3), (9.02, 9.68), (9.82, 10.4))]; [k.box(s0, min(f(.76), f(.86)), s1, max(f(.76), f(.86)), r=.04) for s0, s1 in ((4.5, 5.0), (5.12, 5.62), (6.45, 7.2), (7.35, 8.1), (8.2, 8.9))]
     k.box(9.85, .44, 10.45, .56, r=.05); k.box(10.6, .43, 11.25, .57, r=.05); D = (47, 50, 53)
     for g, c in ((1, .735), (0, .265)):
-        k.mir_text = g; k.text(4.78, c, 'DANGER', .05, (176, 62, 50) if 0 else (196, 160, 52)); k.text(4.78, c - .018, 'JET INTAKE', .03, (196, 160, 52))
+        k.text(4.78, c, 'DANGER', .05, (196, 160, 52), rot=0 if g else 180); k.text(4.78, c - .018 * (1 if g else -1), 'JET INTAKE', .03, (196, 160, 52), rot=0 if g else 180)
     k.smudge(8.9, .5, 2.4, .5, .20); k.smudge(9.0, .62, 1.8, .10, .26); k.smudge(9.0, .38, 1.8, .10, .26); k.smudge(10.5, .5, 2.6, .09, .30); return k
 
 
@@ -184,7 +186,7 @@ WING = (6.6, 11.42, .80, 4.62)
 
 def wing(name, top, star, right):
     """x of the picture = s, y = span"""
-    k = Skin(name, *WING, base=UP if top else LOW, mirror=False); LE, TE = F.LE, F.TE; D = (47, 50, 53); L = lambda *p, **o: (k.line(p, **o), k.rivets(p, .034, off=.013))
+    k = Skin(name, *WING, base=UP if top else LOW, mirror=False); k.flip = name in ('wing_tl', 'wing_br'); LE, TE = F.LE, F.TE; D = (47, 50, 53); L = lambda *p, **o: (k.line(p, **o), k.rivets(p, .034, off=.013))
     hinge = lambda y: LE(y) + .285 + (4.57 - y) * .055; fl = lambda y: TE - .27 - (4.57 - y) * .222; k.line([(hinge(y), y) for y in (1.36, 4.57)], 5.5); k.rivets([(hinge(y), y) for y in (1.36, 4.57)], .03, off=.014); k.rivets([(hinge(y), y) for y in (1.36, 4.57)], .03, off=-.014); k.line([(fl(1.10), 1.10), (fl(3.30), 3.30)], 6); k.line([(fl(3.30), 3.30), (TE, 3.30)], 6); k.line([(fl(1.10), 1.10), (TE, 1.10)], 6); [k.rivets([(fl(1.10), 1.10), (fl(3.30), 3.30)], .034, off=o) for o in (-.014, .014)]; L((fl(3.30), 3.30), (fl(4.57), 4.57))
     for y in (1.78, 2.36, 3.02, 3.60, 4.18): L((hinge(y), y), (fl(y), y))
     for t in (.30, .62): L(*[(hinge(y) * (1 - t) + fl(y) * t, y) for y in (1.0, 4.57)])
@@ -193,9 +195,9 @@ def wing(name, top, star, right):
     for y in (1.8, 2.5, 3.2, 3.9): k.box(LE(y) + .09, y, LE(y) + .20, y + .12, r=.03, screws=.04)
     [k.panel([(fl(y) + .06, y), (TE - .06, y), (TE - .06, y + .28), (fl(y + .28) + .06, y + .28)], r=.03, screws=0, mm=1.8) for y in (1.3, 1.9, 2.5)]; k.rivets([(TE - .035, 1.12), (TE - .035, 4.55)], .03)
     if top:
-        for y in (2.02, 3.0): k.text(TE - .33, y, 'NO STEP', .035, D, rot=0 if not right else 180)
+        for y in (2.02, 3.0): k.text(TE - .33, y, 'NO STEP', .035, D, rot=0)
         mk = np.zeros((k.h, k.w), np.uint8); k.line([Q(.10, 1.0), Q(.10, 2.6), Q(.96, 2.6), Q(.96, 1.0)], 6, 255, on=mk); k.stamp(mk.astype(np.float32) / 255, D, .6)
-    if star: q = Q(.50, 3.05); k.star(q[0], q[1], .27, rot=(90 if right else -90) if top else (-90 if right else 90))
+    if star: q = Q(.50, 3.05); k.star(q[0], q[1], .27, rot=90)
     [k.smudge(fl(y), y, .5, .04, .16) for y in (1.5, 2.0, 2.4, 2.9, 3.5, 4.1)]; [k.smudge(hinge(y), y, .9, .03, .14) for y in (1.7, 2.3, 2.8, 3.4)]; return k
 
 
@@ -215,7 +217,7 @@ STAB = (12.1, 14.75, .95, 2.90)
 
 
 def stab():
-    k = Skin('stab', *STAB, base=UP * .75 + LOW * .25); le = lambda y: 12.22 + (y - 1.02) * .839; L = lambda *p, **o: (k.line(p, **o), k.rivets(p, .034, off=.013)); L((le(1.05) + .14, 1.05), (le(2.79) + .10, 2.79)); L((14.36, 1.05), (14.36, 2.79)); [L((le(y) + .12, y), (14.36, y)) for y in (1.5, 2.0, 2.42)]; k.box(13.1, 1.04, 13.9, 1.32, r=.05); k.box(12.95, 1.08, 13.05, 1.3, r=.02, screws=0); k.text(13.6, 1.75, 'NO STEP', .035, (47, 50, 53)); k.smudge(13.4, 1.2, 1., .1, .2); k.smudge(14.2, 1.1, .5, .2, .22); return k
+    k = Skin('stab', *STAB, base=UP * .75 + LOW * .25); le = lambda y: 12.22 + (y - 1.02) * .839; L = lambda *p, **o: (k.line(p, **o), k.rivets(p, .034, off=.013)); L((le(1.05) + .14, 1.05), (le(2.79) + .10, 2.79)); L((14.36, 1.05), (14.36, 2.79)); [L((le(y) + .12, y), (14.36, y)) for y in (1.5, 2.0, 2.42)]; k.box(13.1, 1.04, 13.9, 1.32, r=.05); k.box(12.95, 1.08, 13.05, 1.3, r=.02, screws=0); k.smudge(13.4, 1.2, 1., .1, .2); k.smudge(14.2, 1.1, .5, .2, .22); return k
 
 
 VENT = (10.2, 12.4, 0., .8)
@@ -224,7 +226,47 @@ VENT = (10.2, 12.4, 0., .8)
 def vent(): k = Skin('vent', *VENT, base=LOW); k.line([(10.3, .12), (12.3, .12)], 4); k.rivets([(10.3, .10), (12.3, .10)], .034); k.box(10.95, .2, 11.8, .5, r=.04); return k
 
 
-ALL = {'body_l': lambda: body('l'), 'body_r': lambda: body('r'), 'duct': duct, 'wing_tl': lambda: wing('wing_tl', 1, 1, 0), 'wing_tr': lambda: wing('wing_tr', 1, 0, 1), 'wing_bl': lambda: wing('wing_bl', 0, 0, 0), 'wing_br': lambda: wing('wing_br', 0, 1, 1), 'fin_l': lambda: fin('l'), 'fin_r': lambda: fin('r'), 'stab': stab, 'vent': vent}
+# ---- weapons, unrolled: x = metres from the tip, y = distance around the body (0 = bottom)
+BOD = (128, 132, 134.); INK = (38, 40, 42)
+
+
+def around(name, L, r, base, ppm): k = Skin(name, 0, L, 0, 2 * np.pi * r, base=base, ppm=ppm); k.wrap = True; return k
+
+
+def ringline(k, x, r, mm=2., screws=.03): c = 2 * np.pi * r; k.line([(x, 0), (x, c)], mm); screws and k.rivets([(x + .012, 0), (x + .012, c)], screws, 2.4)
+
+
+def band(k, x0, x1, col): k.fill([(x0, 0), (x1, 0), (x1, k.y1), (x0, k.y1)], col, .92)
+
+
+def w120():
+    r = .089; k = around('w120', 3.66, r, BOD, 1100); c = 2 * np.pi * r; k.col[:, :round(.50 * k.p)] = (168, 168, 160); [ringline(k, x, r) for x in (.50, .98, 1.36, 1.72, 2.36, 3.10, 3.24, 3.60)]; band(k, 1.42, 1.48, (186, 150, 48)); band(k, 2.42, 2.48, (92, 74, 56))
+    for y in (.25, .75): k.text(1.10, c * y, 'AIM-120C', .030, INK); k.text(1.10, c * y - .032, 'GUIDED MISSILE, INTERCEPT-AERIAL', .009, INK); k.text(2.72, c * y, 'ROCKET MOTOR', .018, INK); k.text(2.72, c * y - .024, 'WPU-6/B   LOT 0412', .010, INK); k.text(1.58, c * y, 'WARHEAD', .014, INK); k.text(.74, c * y, 'NO STEP - NO LIFT', .010, INK)
+    [k.box(x, c * y - .03, x + .12, c * y + .03, r=.012, screws=.03) for x in (.56, 2.88) for y in (.12, .62)]; k.box(2.0, c * .47, 2.32, c * .53, r=.008, screws=.03); k.smudge(3.2, 0, .4, 1., .12); return k
+
+
+def w9x():
+    r = .0635; k = around('w9x', 3.02, r, BOD, 1200); c = 2 * np.pi * r; k.col[:, :round(.16 * k.p)] = (70, 72, 74); [ringline(k, x, r, screws=.026) for x in (.16, .42, .70, .98, 1.18, 2.62, 2.80)]; band(k, 1.02, 1.07, (186, 150, 48)); band(k, 1.24, 1.29, (92, 74, 56))
+    for y in (.25, .75): k.text(.84, c * y, 'AIM-9X', .026, INK); k.text(1.75, c * y, 'ROCKET MOTOR  MK 139', .014, INK); k.text(1.75, c * y - .020, 'DO NOT LIFT HERE', .008, INK); k.text(.56, c * y, 'GCS', .012, INK)
+    k.box(.5, c * .45, .64, c * .55, r=.008, screws=.025); return k
+
+
+def wjdam():
+    r = .229; k = around('wjdam', 3.88, r, (74, 80, 72.), 800); c = 2 * np.pi * r; k.col[:, round(2.62 * k.p):] = (118, 122, 124); [ringline(k, x, r, 3, s) for x, s in ((.30, 0), (2.62, .04), (3.10, .04), (3.70, .04))]; band(k, .50, .58, (186, 150, 48)); band(k, .66, .70, (186, 150, 48))
+    for y in (.25, .75): k.text(1.61, c * y, 'MK-84', .070, (168, 170, 160)); k.text(1.61, c * y - .065, '2000 LB  GP BOMB', .030, (168, 170, 160)); k.text(1.0, c * y, 'LOT 07-316', .024, (168, 170, 160)); k.text(2.86, c * y, 'GBU-31', .040, INK); k.text(2.86, c * y - .045, 'KMU-556/B', .018, INK)
+    k.box(3.18, c * .44, 3.6, c * .56, r=.02); k.rough += .12; return k
+
+
+def wtank():
+    r = .33; k = around('wtank', 5.6, r, (84, 88, 92.), 520); c = 2 * np.pi * r; [ringline(k, x, r, 3, .045) for x in (.9, 1.75, 2.8, 3.85, 4.75)]; k.line([(.2, c * .25), (5.4, c * .25)], 2); k.line([(.2, c * .75), (5.4, c * .75)], 2); k.box(1.95, c * .45, 2.4, c * .55, r=.03); k.box(3.1, c * .46, 3.5, c * .54, r=.03)
+    for y in (.32, .68): k.text(2.28, c * y, '370 GAL', .055, INK); k.text(2.28, c * y - .06, 'NO STEP', .026, INK); k.text(4.3, c * y, 'JP-8 FUEL', .035, INK)
+    k.smudge(2.1, c * .5, 1.8, .05, .3); k.smudge(3.3, c * .02, 1.5, .08, .25); return k
+
+
+def wpod(): r = .152; k = around('wpod', 2.42, r, (112, 117, 121.), 900); c = 2 * np.pi * r; [ringline(k, x, r, 2.4, .034) for x in (.46, .62, 1.10, 1.62, 2.05, 2.28)]; [k.box(1.16, c * y - .06, 1.56, c * y + .06, r=.02) for y in (.25, .75)]; [k.text(.86, c * y, 'AN/AAQ-33', .030, INK) or k.text(.86, c * y - .035, 'LASER - DO NOT LOOK INTO WINDOW', .009, INK) for y in (.25, .75)]; return k
+
+
+ALL = {'body_l': lambda: body('l'), 'body_r': lambda: body('r'), 'duct': duct, 'wing_tl': lambda: wing('wing_tl', 1, 1, 0), 'wing_tr': lambda: wing('wing_tr', 1, 0, 1), 'wing_bl': lambda: wing('wing_bl', 0, 0, 0), 'wing_br': lambda: wing('wing_br', 0, 1, 1), 'fin_l': lambda: fin('l'), 'fin_r': lambda: fin('r'), 'stab': stab, 'vent': vent, 'w120': w120, 'w9x': w9x, 'wjdam': wjdam, 'wtank': wtank, 'wpod': wpod}
 
 
 def go(q, out): cv2.setNumThreads(1); ALL[q]().save(out)
