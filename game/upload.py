@@ -21,6 +21,15 @@ def again(f, k, creator):
             print('  ', k, 'did not go in, next try in', t, 's', flush=True); time.sleep(t * P.PAUSE)
 
 
+def post(path, x):
+    """`Server is busy`: the game may still be open in Studio; wait and ask again, about 5 minutes long"""
+    for t in (45,) * 7 + (0,):
+        try: return P.call('POST', path, x, 'application/xml')
+        except SystemExit as e:
+            if 'Server is busy' not in str(e) or not t: raise
+            print('   Roblox is busy (is the game open in Studio? close it), next try in', t, 's', flush=True); time.sleep(t * P.PAUSE)
+
+
 def main():
     place = int(sys.argv[1]); mode = 'Published' if 'published' in sys.argv[2:] else 'Saved'; memo = os.environ.get('MEMO', H + '/uploaded.json'); done = json.load(open(memo)) if os.path.exists(memo) else {}
     universe = P.call('GET', f'/universes/v1/places/{place}/universe')['universeId']; u = P.call('GET', f'/cloud/v2/universes/{universe}'); creator = dict(userId=u['user'].split('/')[1]) if u.get('user') else dict(groupId=u['group'].split('/')[1])
@@ -33,7 +42,7 @@ def main():
                 if done.get(k, [0, 0])[1] != h: done[k] = [again(f, k, creator), h]; json.dump(done, open(memo, 'w'), indent=1)
                 ids.append(done[k][0])
             x = filled(x, name, ids)
-    v = P.call('POST', f'/universes/v1/{universe}/places/{place}/versions?versionType={mode}', x.encode(), 'application/xml'); print(mode, 'version', v.get('versionNumber'), f'https://www.roblox.com/games/{place}')
+    v = post(f'/universes/v1/{universe}/places/{place}/versions?versionType={mode}', x.encode()); print(mode, 'version', v.get('versionNumber'), f'https://www.roblox.com/games/{place}')
 
 
 if __name__ == '__main__': main()
