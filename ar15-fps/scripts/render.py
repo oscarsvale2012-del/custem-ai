@@ -5,6 +5,7 @@ out = sys.argv[2]; a, b, st, w, s = map(int, sys.argv[3:8]); os.makedirs(out, ex
 sc = bpy.context.scene; r = sc.render
 r.resolution_x, r.resolution_y, r.resolution_percentage = w, w * 9 // 16, 100
 sc.cycles.samples = s
+sc.cycles.denoising_quality = 'BALANCED'
 r.image_settings.file_format, r.image_settings.color_mode, r.image_settings.compression = 'PNG', 'RGB', 30
 r.motion_blur_shutter = .5 * min(st, 2)                # half of the time between two film frames
 for f in range(a, b + 1, st):

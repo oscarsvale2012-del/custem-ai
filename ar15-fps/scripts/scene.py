@@ -12,7 +12,7 @@ def main(gun_blend, tex, out, baked=None):
         world.load(baked)
     else:
         world.build()
-    world.haze()
+        world.haze()
     P, yaw = world.path(reel)
     act = bpy.data.actions['Showreel']
     rig.assign(ob, act)

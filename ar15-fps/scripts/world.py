@@ -196,17 +196,40 @@ def load(work):
                     t.links.new(a, q) if hasattr(a, 'node') else setattr(q, 'default_value', a)
             return n
         mul = node('ShaderNodeVectorMath', tex('light_dn.exr', True), tex('albedo.png', False), operation='MULTIPLY').outputs[0]
-        em = node('ShaderNodeEmission', mul, 1.0).outputs[0]
+        # thin dust: measured from a render with real volume scattering, which takes three times as long
+        far = node('ShaderNodeMath', node('ShaderNodeCameraData').outputs['View Distance'], -.006, operation='MULTIPLY').outputs[0]
+        clear = node('ShaderNodeMath', far, operation='EXPONENT').outputs[0]
+        air = node('ShaderNodeEmission', (.321, .415, .576, 1), 1.0).outputs[0]
+        em = node('ShaderNodeEmission', mul, 1.0, name='Lit').outputs[0]
         rough = tex('wet.png', True)
         nm = node('ShaderNodeNormalMap', 1.0, tex('normal.png', True), space='OBJECT').outputs[0]
         gl = node('ShaderNodeBsdfAnisotropic', (1, 1, 1, 1), rough); t.links.new(nm, gl.inputs['Normal'])
         fr = node('ShaderNodeFresnel', 1.36, nm).outputs[0]
         wet = node('ShaderNodeMapRange', rough, .16, .42, 1.0, 0.0).outputs[0]
         mix = node('ShaderNodeMixShader', node('ShaderNodeMath', fr, wet, operation='MULTIPLY').outputs[0], em, gl.outputs[0])
-        t.links.new(mix.outputs[0], node('ShaderNodeOutputMaterial').inputs[0])
+        body = node('ShaderNodeMixShader', clear, air, mix.outputs[0]).outputs[0]
+        t.links.new(node('ShaderNodeAddShader', body, node('ShaderNodeEmission', (1, .83, .62, 1), beams(node)).outputs[0]).outputs[0], node('ShaderNodeOutputMaterial').inputs[0])
         o.data.materials.clear(); o.data.materials.append(m)
         o.data.polygons.foreach_set('material_index', np.zeros(len(o.data.polygons), int))
     return col
+
+
+def beams(node, start=-1.0, steps=9, strength=.017):
+    """sunlight hanging in the dust: walk from the wall back to the eye and count how much of the way lies in the light of a window"""
+    P, I = (node('ShaderNodeNewGeometry').outputs[q] for q in ('Position', 'Incoming'))
+    D = node('ShaderNodeCameraData').outputs['View Distance']
+    jit = node('ShaderNodeTexWhiteNoise', P, noise_dimensions='3D').outputs[0]
+    M = lambda op, a, b=None, c=None: node('ShaderNodeMath', a, b, c, operation=op).outputs[0]
+    sx, sy, sz = .80, .34, -.50; pitch = 4.2; total = None
+    for i in range(steps):
+        far = M('MULTIPLY', D, M('MULTIPLY_ADD', jit, 1 / steps, i / steps))
+        q = node('ShaderNodeVectorMath', I, None, P, None, operation='MULTIPLY_ADD'); node_scale = node('ShaderNodeCombineXYZ', far, far, far).outputs[0]
+        q.id_data.links.new(node_scale, q.inputs[1]); q = q.outputs[0]
+        y = node('ShaderNodeVectorMath', q, (-sy / sx, 1, 0), operation='DOT_PRODUCT').outputs['Value']        # slide back along the sun to the window wall
+        z = node('ShaderNodeVectorMath', q, (-sz / sx, 0, 1), operation='DOT_PRODUCT').outputs['Value']
+        inside = M('MULTIPLY', M('GREATER_THAN', M('FRACT', M('MULTIPLY_ADD', y, 1 / pitch, (-(start - 3) - W / 2 * sy / sx) / pitch + 100)), 1.75 / pitch), M('COMPARE', z, 1.72 + W / 2 * sz / sx, .68))
+        total = inside if total is None else M('ADD', total, inside)
+    return M('MULTIPLY', M('MULTIPLY', total, D), strength / steps)
 
 
 def path(reel):
@@ -270,7 +293,7 @@ def shots(rig, reel, P, yaw):
     glow = []
     for m in [m for m in bpy.data.materials if m.name.startswith('Baked')]:
         n = m.node_tree; N = n.nodes.new; lk = n.links.new
-        em_ = next(q for q in n.nodes if q.type == 'EMISSION'); albedo = next(q for q in n.nodes if q.type == 'TEX_IMAGE' and 'albedo' in q.image.filepath)
+        em_ = n.nodes['Lit']; albedo = next(q for q in n.nodes if q.type == 'TEX_IMAGE' and 'albedo' in q.image.filepath)
         co, ln_, sq, ad, dv, sc_, mx, su = N('ShaderNodeTexCoord'), N('ShaderNodeVectorMath'), N('ShaderNodeMath'), N('ShaderNodeMath'), N('ShaderNodeMath'), N('ShaderNodeVectorMath'), N('ShaderNodeVectorMath'), N('ShaderNodeVectorMath')
         co.object = lo; ln_.operation = 'LENGTH'; lk(co.outputs['Object'], ln_.inputs[0])
         sq.operation = 'POWER'; sq.inputs[1].default_value = 2; lk(ln_.outputs['Value'], sq.inputs[0])
