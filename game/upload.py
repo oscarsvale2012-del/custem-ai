@@ -2,7 +2,7 @@
 python upload.py place_id [saved|published]        saved = only you see it in Studio (File > version history), published = players get it
 The key (Creator Dashboard > API keys; assets: read + write, universe-places: write for this one game) goes in the header x-api-key: from ROBLOX_KEY, or added by the network in front of this script.
 What is uploaded already is remembered in uploaded.json and not sent twice. Sounds are not uploaded."""
-import sys, os, json, tempfile, hashlib, importlib.util
+import sys, os, time, json, tempfile, hashlib, importlib.util
 H = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, H + '/../ar15-fps/scripts'); sp = importlib.util.spec_from_file_location('guns_publish', H + '/../ar15-fps/scripts/publish.py'); P = importlib.util.module_from_spec(sp); sp.loader.exec_module(P)
 FILES = {'FPS_Models': H + '/../ar15-fps/roblox/FPS_Models.glb', 'F16_Models': H + '/../f16/roblox/F16_Models.glb'}
 
@@ -10,6 +10,15 @@ FILES = {'FPS_Models': H + '/../ar15-fps/roblox/FPS_Models.glb', 'F16_Models': H
 def filled(x, name, ids):
     """writes the numbers of the uploaded files into the right Settings of the place"""
     a = f'imported {name}.glb by hand\n\tModels = {{}},'; assert x.count(a) == 1, name; return x.replace(a, f'imported {name}.glb by hand\n\tModels = {{ {", ".join(map(str, ids))} }},')
+
+
+def again(f, k, creator):
+    """Roblox sometimes answers `Unknown Error` for a file that goes in fine a moment later"""
+    for t in (10, 30, 60, 0):
+        try: return P.upload(f, k, 'Model', 'model/gltf-binary', creator)
+        except SystemExit as e:
+            if 'Unknown Error' not in str(e) or not t: raise
+            print('  ', k, 'did not go in, next try in', t, 's', flush=True); time.sleep(t * P.PAUSE)
 
 
 def main():
@@ -21,7 +30,7 @@ def main():
             ids = []
             for f in P.split(glb, tmp, name):
                 k = os.path.basename(f)[:-4]; h = hashlib.sha1(open(f, 'rb').read()).hexdigest()[:12] + ' ' + '.'.join(creator.values())
-                if done.get(k, [0, 0])[1] != h: done[k] = [P.upload(f, k, 'Model', 'model/gltf-binary', creator), h]; json.dump(done, open(memo, 'w'), indent=1)
+                if done.get(k, [0, 0])[1] != h: done[k] = [again(f, k, creator), h]; json.dump(done, open(memo, 'w'), indent=1)
                 ids.append(done[k][0])
             x = filled(x, name, ids)
     v = P.call('POST', f'/universes/v1/{universe}/places/{place}/versions?versionType={mode}', x.encode(), 'application/xml'); print(mode, 'version', v.get('versionNumber'), f'https://www.roblox.com/games/{place}')

@@ -18,3 +18,4 @@ download/
 .testdata-team/
 ar15-fps/scripts/to_binary/target/
 __pycache__/
+game/uploaded.json
