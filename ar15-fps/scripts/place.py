@@ -152,7 +152,7 @@ def main():
     O.n = 0
     spawn = part('Start', (0, .5, -3.5), (4, 1, 4), clear=1, solid=False, query=False, cls='SpawnLocation', shadow=False, extra='<int name="Duration">0</int>' + bo('Neutral', True))
     b = O.item('Workspace', 'Workspace', bo('StreamingEnabled', False) + fl('Gravity', 196.2) + fl('FallenPartsDestroyHeight', -200), O.item('Folder', 'Bodycam_Range', '', corridor() + yard() + spawn))
-    b += O.item('Lighting', 'Lighting', col('Ambient', (44, 48, 50)) + col('OutdoorAmbient', (112, 121, 128)) + fl('Brightness', 3.4) + fl('EnvironmentDiffuseScale', 1) + fl('EnvironmentSpecularScale', 1) + fl('ExposureCompensation', .12) + bo('GlobalShadows', True) + fl('ShadowSoftness', .12)
+    b += O.item('Lighting', 'Lighting', col('Ambient', (30, 34, 39)) + col('OutdoorAmbient', (106, 118, 132)) + fl('Brightness', 3.8) + fl('EnvironmentDiffuseScale', 1) + fl('EnvironmentSpecularScale', 1) + fl('ExposureCompensation', .22) + bo('GlobalShadows', True) + fl('ShadowSoftness', .16)
                 + tok('LightingStyle', 'LightingStyle', 'Realistic') + bo('PrioritizeLightingQuality', True) + '<token name="Technology">4</token><string name="TimeOfDay">08:40:00</string>' + fl('GeographicLatitude', 40))
     b += O.item('ReplicatedStorage', 'ReplicatedStorage', '', scripts(src))
     b += O.item('StarterPlayer', 'StarterPlayer', tok('CameraMode', 'CameraMode', 'LockFirstPerson') + fl('CharacterWalkSpeed', 15), O.item('StarterPlayerScripts', 'StarterPlayerScripts') + O.item('StarterCharacterScripts', 'StarterCharacterScripts'))

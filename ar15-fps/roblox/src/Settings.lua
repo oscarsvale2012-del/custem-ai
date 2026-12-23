@@ -141,7 +141,7 @@ return {
 	-- light and colour of the whole game. Set Lighting to false if you want to keep your own light
 	Lighting = true,
 	SunDirection = Vector3.new(-0.80, 0.50, 0.34), -- where the sun stands, seen from the ground: low, on the window side
-	Exposure = { Inside = 0.12, Outside = -0.35 }, -- the camera adapts when you walk in or out. Higher = brighter
+	Exposure = { Inside = 0.22, Outside = -0.35 }, -- the camera adapts when you walk in or out. Higher = brighter
 	SunBeams = true, -- light hanging in the dust behind the windows
 	SkyLight = 1, -- soft blue light from the sky that falls in through the windows, 0 = off
 	BounceLight = 1, -- warm light that the sunny patches on the floor throw back into the room, 0 = off

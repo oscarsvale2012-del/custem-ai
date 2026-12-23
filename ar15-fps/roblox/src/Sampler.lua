@@ -230,6 +230,7 @@ function Sampler.carry(was, wasBefore, dt, now, soon, h)
 		for k = 1, 6 do
 			local most = k <= 3 and 30 or 14 -- studs or radians per second: nobody is faster than that
 			gap[6 + k] = math.max(-most, math.min(most, (wasBefore and v1[k] / dt or 0) - v2[k] / h))
+			gap[k] = gap[k] + v2[k] / h * dt -- `was` is one frame old: compare it with where the new movement was then
 		end
 		rest[name] = gap
 	end

@@ -22,6 +22,7 @@ Art.index()
 Look.light()
 Look.bodycam()
 Look.keys()
+Look.windows()
 Look.beams()
 local dust = Look.dust()
 World.start()
@@ -259,7 +260,7 @@ local function updateEffects(gun, gunCFrame, eye, dt)
 	end
 	local level = fx.strength * math.exp(-46 * fx.time)
 	level = level &gt; 0.01 and level or 0
-	fx.light.Brightness = level * gun.config.Flash
+	fx.light.Brightness = level * gun.config.Flash * E.light / 4.2 -- the suppressor keeps half of it to itself
 	fx.time = fx.time + dt
 	-- the barrel keeps smoking for a moment when the shooting stops
 	fx.wait = fx.wait - dt
@@ -1009,9 +1010,9 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	ahead.FilterDescendantsInstances = { camera, dust, character }
 	local hit = Settings.WallAmount &gt; 0 and workspace:Raycast(look.Position, look.LookVector * (reach + 0.4), ahead)
 	local near = hit and math.min(1, (reach + 0.4 - hit.Distance) / (0.7 * reach)) or 0
-	local a = Sampler.spring(wall, near, 2.2 * quick, 0.85, dt) * Settings.WallAmount
-	shift = shift + Vector3.new(-0.15 * a, -0.30 * a, 1.3 * a)
-	turned = CFrame.Angles(math.rad(50) * a, math.rad(9) * a, math.rad(7) * a) * turned
+	local a = math.max(0, Sampler.spring(wall, near, 2.2 * quick, 0.85, dt)) * Settings.WallAmount
+	shift = shift + Vector3.new(-0.15 * a, -0.40 * a, 1.6 * a)
+	turned = CFrame.Angles(math.rad(72) * a ^ 0.75, math.rad(9) * a, math.rad(7) * a) * turned
 	local sway = CFrame.new(grip + shift) * turned * CFrame.new(grip * -1)
 	if drop &gt; 0 then
 		sway = CFrame.new(0, -2.2 * drop * drop, 0.3 * drop) * CFrame.Angles(-0.9 * drop * drop, 0, 0.2 * drop) * sway
@@ -2172,16 +2173,16 @@ function Look.light()
 		return
 	end
 	for name, value in pairs({
-		Ambient = Color3.fromRGB(44, 48, 50), -- what reaches the dark corners inside
-		OutdoorAmbient = Color3.fromRGB(112, 121, 128),
-		Brightness = 3.4,
-		ColorShift_Top = Color3.fromRGB(30, 20, 4), -- the sun is a little warm, the shadows stay cool
+		Ambient = Color3.fromRGB(30, 34, 39), -- what reaches the dark corners inside. Low, because the windows and the sunny floor give real light
+		OutdoorAmbient = Color3.fromRGB(106, 118, 132),
+		Brightness = 3.8,
+		ColorShift_Top = Color3.fromRGB(38, 24, 4), -- the sun is a little warm, the shadows stay cool
 		ColorShift_Bottom = Color3.fromRGB(0, 0, 0),
 		EnvironmentDiffuseScale = 1,
 		EnvironmentSpecularScale = 1,
 		ExposureCompensation = Settings.Exposure.Inside,
 		GlobalShadows = true,
-		ShadowSoftness = 0.12,
+		ShadowSoftness = 0.16,
 	}) do
 		Lighting[name] = value
 	end
@@ -2192,13 +2193,12 @@ function Look.light()
 	end
 	aimSun(Settings.SunDirection)
 	only("Atmosphere", "FPS_Air", { Density = 0.31, Offset = 0.1, Color = Color3.fromRGB(196, 203, 204), Decay = Color3.fromRGB(116, 122, 122), Glare = 0.35, Haze = 1.7 })
-	only("BloomEffect", "FPS_Bloom", { Intensity = 0.42, Size = 30, Threshold = 1.35 })
+	only("BloomEffect", "FPS_Bloom", { Intensity = 0.5, Size = 34, Threshold = 1.3 })
 	only("SunRaysEffect", "FPS_Rays", { Intensity = 0.055, Spread = 0.7 })
 	-- colour grading: washed-out bodycam colours, slightly green, blacks a little lifted
-	only("ColorCorrectionEffect", "FPS_Colour", { Brightness = 0.012, Contrast = 0.13, Saturation = -0.15, TintColor = Color3.fromRGB(250, 255, 249) })
+	only("ColorCorrectionEffect", "FPS_Colour", { Brightness = 0.008, Contrast = 0.17, Saturation = -0.10, TintColor = Color3.fromRGB(251, 255, 250) })
 end
 
--- sunlight hanging in the dust behind every window
 -- the bodycam adapts: step outside and it is blinded for a moment, step inside and the corridor starts dark
 local exposure = Settings.Exposure.Inside
 function Look.adapt(inside, dt)
@@ -2212,33 +2212,66 @@ function Look.adapt(inside, dt)
 	end
 end
 
+-- What Roblox leaves out indoors: the sky is a big soft lamp behind every window, and a sunny patch on the floor lights up the room around it.
+-- With both, the light has a direction, corners get dark and the gun is lit from the side where the windows are
+local function lamp(parent, name, size, cf, face, props)
+	local panel = make("Part", { Name = name, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = size, CFrame = cf }, parent)
+	props.Face = face
+	make("SurfaceLight", props, panel)
+end
+
+-- calls back for every window of the corridor: its model, its place, and the way the sunlight takes, seen from there
+local function windows(back)
+	local sun = Lighting:GetSunDirection()
+	for _, model in ipairs(workspace:GetDescendants()) do
+		local spot = model:IsA("Model") and string.find(model.Name, "^WindowWall") and model:FindFirstChild("Spot")
+		if spot then
+			back(model, spot, spot.CFrame:VectorToObjectSpace(sun * -1))
+		end
+	end
+end
+
+function Look.windows()
+	if not Settings.Lighting then
+		return
+	end
+	windows(function(model, spot, way)
+		if Settings.SkyLight &gt; 0 then
+			lamp(model, "SkyLight", Vector3.new(0.1, 4.2, 7.4), spot.CFrame * CFrame.new(-5.3, 5.4, -9.2), Enum.NormalId.Right,
+				{ Brightness = 0.95 * Settings.SkyLight, Range = 20, Angle = 150, Color = Color3.fromRGB(186, 210, 236), Shadows = true })
+		end
+		if Settings.BounceLight &gt; 0 and way.X &gt; 0.2 and way.Y &lt; -0.1 then
+			local far = math.min(5.4 / -way.Y, 9.6 / way.X) -- where the middle of the window lands on the floor, or low on the wall
+			local at = Vector3.new(-5.4, 5.4, -9.2) + way * far
+			lamp(model, "BounceLight", Vector3.new(3.4, 0.1, 6), spot.CFrame * CFrame.new(math.min(at.X, 3.6), 0.12, at.Z), Enum.NormalId.Top,
+				{ Brightness = 0.6 * Settings.BounceLight, Range = 12, Angle = 170, Color = Color3.fromRGB(255, 218, 172), Shadows = false })
+		end
+	end)
+end
+
+-- sunlight hanging in the dust behind every window
 function Look.beams()
 	if not (Settings.Lighting and Settings.SunBeams) then
 		return
 	end
-	local sun = Lighting:GetSunDirection()
 	local picture = Art.picture("beam")
-	for _, model in ipairs(workspace:GetDescendants()) do
-		local spot = model:IsA("Model") and string.find(model.Name, "^WindowWall") and model:FindFirstChild("Spot")
-		if spot then
+	windows(function(model, spot, way)
+		if way.X &gt; 0.2 and way.Y &lt; -0.1 then
 			local holder = make("Part", { Name = "Beams", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(0.1, 0.1, 0.1), CFrame = spot.CFrame }, model)
 			for i = 0, 1 do
 				local from = Vector3.new(-5.4, 5.4, -7.2 - 4 * i)
-				local way = spot.CFrame:VectorToObjectSpace(sun * -1)
-				if way.X &gt; 0.2 and way.Y &lt; -0.1 then
-					local long = math.min(10.6 / way.X, 5.3 / -way.Y)
-					local a = make("Attachment", { CFrame = CFrame.new(from) }, holder)
-					local b = make("Attachment", { CFrame = CFrame.new(from + way * long) }, holder)
-					make("Beam", {
-						Attachment0 = a, Attachment1 = b, FaceCamera = true, Width0 = 3.5, Width1 = 4.6, Segments = 1,
-						Texture = picture, TextureMode = Enum.TextureMode.Stretch, TextureSpeed = 0, TextureLength = 1,
-						Color = ColorSequence.new(Color3.fromRGB(255, 240, 214)), LightEmission = 0.55, LightInfluence = 0,
-						Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.86), NumberSequenceKeypoint.new(0.5, 0.92), NumberSequenceKeypoint.new(1, 1) }),
-					}, holder)
-				end
+				local long = math.min(10.6 / way.X, 5.3 / -way.Y)
+				local a = make("Attachment", { CFrame = CFrame.new(from) }, holder)
+				local b = make("Attachment", { CFrame = CFrame.new(from + way * long) }, holder)
+				make("Beam", {
+					Attachment0 = a, Attachment1 = b, FaceCamera = true, Width0 = 3.5, Width1 = 4.6, Segments = 1,
+					Texture = picture, TextureMode = Enum.TextureMode.Stretch, TextureSpeed = 0, TextureLength = 1,
+					Color = ColorSequence.new(Color3.fromRGB(255, 240, 214)), LightEmission = 0.55, LightInfluence = 0,
+					Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.84), NumberSequenceKeypoint.new(0.5, 0.91), NumberSequenceKeypoint.new(1, 1) }),
+				}, holder)
 			end
 		end
-	end
+	end)
 end
 
 -- specks of dust that float around you
@@ -2575,6 +2608,7 @@ function Sampler.carry(was, wasBefore, dt, now, soon, h)
 		for k = 1, 6 do
 			local most = k &lt;= 3 and 30 or 14 -- studs or radians per second: nobody is faster than that
 			gap[6 + k] = math.max(-most, math.min(most, (wasBefore and v1[k] / dt or 0) - v2[k] / h))
+			gap[k] = gap[k] + v2[k] / h * dt -- `was` is one frame old: compare it with where the new movement was then
 		end
 		rest[name] = gap
 	end
@@ -2792,7 +2826,7 @@ return {
 	-- light and colour of the whole game. Set Lighting to false if you want to keep your own light
 	Lighting = true,
 	SunDirection = Vector3.new(-0.80, 0.50, 0.34), -- where the sun stands, seen from the ground: low, on the window side
-	Exposure = { Inside = 0.12, Outside = -0.35 }, -- the camera adapts when you walk in or out. Higher = brighter
+	Exposure = { Inside = 0.22, Outside = -0.35 }, -- the camera adapts when you walk in or out. Higher = brighter
 	SunBeams = true, -- light hanging in the dust behind the windows
 	SkyLight = 1, -- soft blue light from the sky that falls in through the windows, 0 = off
 	BounceLight = 1, -- warm light that the sunny patches on the floor throw back into the room, 0 = off

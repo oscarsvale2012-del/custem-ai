@@ -65,16 +65,16 @@ function Look.light()
 		return
 	end
 	for name, value in pairs({
-		Ambient = Color3.fromRGB(44, 48, 50), -- what reaches the dark corners inside
-		OutdoorAmbient = Color3.fromRGB(112, 121, 128),
-		Brightness = 3.4,
-		ColorShift_Top = Color3.fromRGB(30, 20, 4), -- the sun is a little warm, the shadows stay cool
+		Ambient = Color3.fromRGB(30, 34, 39), -- what reaches the dark corners inside. Low, because the windows and the sunny floor give real light
+		OutdoorAmbient = Color3.fromRGB(106, 118, 132),
+		Brightness = 3.8,
+		ColorShift_Top = Color3.fromRGB(38, 24, 4), -- the sun is a little warm, the shadows stay cool
 		ColorShift_Bottom = Color3.fromRGB(0, 0, 0),
 		EnvironmentDiffuseScale = 1,
 		EnvironmentSpecularScale = 1,
 		ExposureCompensation = Settings.Exposure.Inside,
 		GlobalShadows = true,
-		ShadowSoftness = 0.12,
+		ShadowSoftness = 0.16,
 	}) do
 		Lighting[name] = value
 	end
@@ -85,13 +85,12 @@ function Look.light()
 	end
 	aimSun(Settings.SunDirection)
 	only("Atmosphere", "FPS_Air", { Density = 0.31, Offset = 0.1, Color = Color3.fromRGB(196, 203, 204), Decay = Color3.fromRGB(116, 122, 122), Glare = 0.35, Haze = 1.7 })
-	only("BloomEffect", "FPS_Bloom", { Intensity = 0.42, Size = 30, Threshold = 1.35 })
+	only("BloomEffect", "FPS_Bloom", { Intensity = 0.5, Size = 34, Threshold = 1.3 })
 	only("SunRaysEffect", "FPS_Rays", { Intensity = 0.055, Spread = 0.7 })
 	-- colour grading: washed-out bodycam colours, slightly green, blacks a little lifted
-	only("ColorCorrectionEffect", "FPS_Colour", { Brightness = 0.012, Contrast = 0.13, Saturation = -0.15, TintColor = Color3.fromRGB(250, 255, 249) })
+	only("ColorCorrectionEffect", "FPS_Colour", { Brightness = 0.008, Contrast = 0.17, Saturation = -0.10, TintColor = Color3.fromRGB(251, 255, 250) })
 end
 
--- sunlight hanging in the dust behind every window
 -- the bodycam adapts: step outside and it is blinded for a moment, step inside and the corridor starts dark
 local exposure = Settings.Exposure.Inside
 function Look.adapt(inside, dt)
@@ -105,33 +104,66 @@ function Look.adapt(inside, dt)
 	end
 end
 
+-- What Roblox leaves out indoors: the sky is a big soft lamp behind every window, and a sunny patch on the floor lights up the room around it.
+-- With both, the light has a direction, corners get dark and the gun is lit from the side where the windows are
+local function lamp(parent, name, size, cf, face, props)
+	local panel = make("Part", { Name = name, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = size, CFrame = cf }, parent)
+	props.Face = face
+	make("SurfaceLight", props, panel)
+end
+
+-- calls back for every window of the corridor: its model, its place, and the way the sunlight takes, seen from there
+local function windows(back)
+	local sun = Lighting:GetSunDirection()
+	for _, model in ipairs(workspace:GetDescendants()) do
+		local spot = model:IsA("Model") and string.find(model.Name, "^WindowWall") and model:FindFirstChild("Spot")
+		if spot then
+			back(model, spot, spot.CFrame:VectorToObjectSpace(sun * -1))
+		end
+	end
+end
+
+function Look.windows()
+	if not Settings.Lighting then
+		return
+	end
+	windows(function(model, spot, way)
+		if Settings.SkyLight > 0 then
+			lamp(model, "SkyLight", Vector3.new(0.1, 4.2, 7.4), spot.CFrame * CFrame.new(-5.3, 5.4, -9.2), Enum.NormalId.Right,
+				{ Brightness = 0.95 * Settings.SkyLight, Range = 20, Angle = 150, Color = Color3.fromRGB(186, 210, 236), Shadows = true })
+		end
+		if Settings.BounceLight > 0 and way.X > 0.2 and way.Y < -0.1 then
+			local far = math.min(5.4 / -way.Y, 9.6 / way.X) -- where the middle of the window lands on the floor, or low on the wall
+			local at = Vector3.new(-5.4, 5.4, -9.2) + way * far
+			lamp(model, "BounceLight", Vector3.new(3.4, 0.1, 6), spot.CFrame * CFrame.new(math.min(at.X, 3.6), 0.12, at.Z), Enum.NormalId.Top,
+				{ Brightness = 0.6 * Settings.BounceLight, Range = 12, Angle = 170, Color = Color3.fromRGB(255, 218, 172), Shadows = false })
+		end
+	end)
+end
+
+-- sunlight hanging in the dust behind every window
 function Look.beams()
 	if not (Settings.Lighting and Settings.SunBeams) then
 		return
 	end
-	local sun = Lighting:GetSunDirection()
 	local picture = Art.picture("beam")
-	for _, model in ipairs(workspace:GetDescendants()) do
-		local spot = model:IsA("Model") and string.find(model.Name, "^WindowWall") and model:FindFirstChild("Spot")
-		if spot then
+	windows(function(model, spot, way)
+		if way.X > 0.2 and way.Y < -0.1 then
 			local holder = make("Part", { Name = "Beams", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(0.1, 0.1, 0.1), CFrame = spot.CFrame }, model)
 			for i = 0, 1 do
 				local from = Vector3.new(-5.4, 5.4, -7.2 - 4 * i)
-				local way = spot.CFrame:VectorToObjectSpace(sun * -1)
-				if way.X > 0.2 and way.Y < -0.1 then
-					local long = math.min(10.6 / way.X, 5.3 / -way.Y)
-					local a = make("Attachment", { CFrame = CFrame.new(from) }, holder)
-					local b = make("Attachment", { CFrame = CFrame.new(from + way * long) }, holder)
-					make("Beam", {
-						Attachment0 = a, Attachment1 = b, FaceCamera = true, Width0 = 3.5, Width1 = 4.6, Segments = 1,
-						Texture = picture, TextureMode = Enum.TextureMode.Stretch, TextureSpeed = 0, TextureLength = 1,
-						Color = ColorSequence.new(Color3.fromRGB(255, 240, 214)), LightEmission = 0.55, LightInfluence = 0,
-						Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.86), NumberSequenceKeypoint.new(0.5, 0.92), NumberSequenceKeypoint.new(1, 1) }),
-					}, holder)
-				end
+				local long = math.min(10.6 / way.X, 5.3 / -way.Y)
+				local a = make("Attachment", { CFrame = CFrame.new(from) }, holder)
+				local b = make("Attachment", { CFrame = CFrame.new(from + way * long) }, holder)
+				make("Beam", {
+					Attachment0 = a, Attachment1 = b, FaceCamera = true, Width0 = 3.5, Width1 = 4.6, Segments = 1,
+					Texture = picture, TextureMode = Enum.TextureMode.Stretch, TextureSpeed = 0, TextureLength = 1,
+					Color = ColorSequence.new(Color3.fromRGB(255, 240, 214)), LightEmission = 0.55, LightInfluence = 0,
+					Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.84), NumberSequenceKeypoint.new(0.5, 0.91), NumberSequenceKeypoint.new(1, 1) }),
+				}, holder)
 			end
 		end
-	end
+	end)
 end
 
 -- specks of dust that float around you

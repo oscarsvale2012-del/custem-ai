@@ -21,6 +21,7 @@ Art.index()
 Look.light()
 Look.bodycam()
 Look.keys()
+Look.windows()
 Look.beams()
 local dust = Look.dust()
 World.start()
@@ -258,7 +259,7 @@ local function updateEffects(gun, gunCFrame, eye, dt)
 	end
 	local level = fx.strength * math.exp(-46 * fx.time)
 	level = level > 0.01 and level or 0
-	fx.light.Brightness = level * gun.config.Flash
+	fx.light.Brightness = level * gun.config.Flash * E.light / 4.2 -- the suppressor keeps half of it to itself
 	fx.time = fx.time + dt
 	-- the barrel keeps smoking for a moment when the shooting stops
 	fx.wait = fx.wait - dt
@@ -1008,9 +1009,9 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	ahead.FilterDescendantsInstances = { camera, dust, character }
 	local hit = Settings.WallAmount > 0 and workspace:Raycast(look.Position, look.LookVector * (reach + 0.4), ahead)
 	local near = hit and math.min(1, (reach + 0.4 - hit.Distance) / (0.7 * reach)) or 0
-	local a = Sampler.spring(wall, near, 2.2 * quick, 0.85, dt) * Settings.WallAmount
-	shift = shift + Vector3.new(-0.15 * a, -0.30 * a, 1.3 * a)
-	turned = CFrame.Angles(math.rad(50) * a, math.rad(9) * a, math.rad(7) * a) * turned
+	local a = math.max(0, Sampler.spring(wall, near, 2.2 * quick, 0.85, dt)) * Settings.WallAmount
+	shift = shift + Vector3.new(-0.15 * a, -0.40 * a, 1.6 * a)
+	turned = CFrame.Angles(math.rad(72) * a ^ 0.75, math.rad(9) * a, math.rad(7) * a) * turned
 	local sway = CFrame.new(grip + shift) * turned * CFrame.new(grip * -1)
 	if drop > 0 then
 		sway = CFrame.new(0, -2.2 * drop * drop, 0.3 * drop) * CFrame.Angles(-0.9 * drop * drop, 0, 0.2 * drop) * sway

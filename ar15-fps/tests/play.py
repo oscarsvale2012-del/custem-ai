@@ -103,13 +103,17 @@ def look():
     ok('the red dot blinks', 25 < sum(seen) < 40 and sum(a != b for a, b in zip(seen, seen[1:])) in (3, 4))
     ok('grain and dark corners are there', P.Corners.Image.endswith('vignette') and P.Grain.Image.endswith('grain'))
     B = L.eval('function() local n = 0 for _, d in ipairs(workspace:GetDescendants()) do if d.ClassName == "Beam" then n = n + 1 end end return n end')(); ok('light beams behind the windows', B == 16, f'{B}')
+    sky, warm = [[g.find(n, i + 1) for i in range(g.count(n))] for n in ('SkyLight', 'BounceLight')]; way = lambda o, k: at(o) @ np.array(k)
+    ok('soft sky light at every window, warm light from every sunny patch', len(sky) == len(warm) == 8 and all(abs(way(o, (1, 0, 0)) + 5.3) < .01 and o.SurfaceLight.Shadows and o.SurfaceLight.Face.Name == 'Right' for o in sky)
+       and all(-2 < way(o, (1, 0, 0)) < 5.5 and o.SurfaceLight.Face.Name == 'Top' for o in warm), f'{len(sky)} and {len(warm)}, warm ones at x = {way(warm[0], (1, 0, 0)):.1f}')
+    M = L.eval('function() local n = 0 for _, d in ipairs(workspace:GetDescendants()) do if d.ClassName == "PointLight" and d.Shadows then n = n + 1 end end return n end')(); ok('the muzzle flash casts shadows', M >= 1, f'{M} lights')
     SS = g.game.GetService(g.game, 'SoundService').FPS_Sounds; R, E = SS.ReverbSoundEffect, SS.EchoSoundEffect; res = {}
     for name, p in (('corridor', (0, 4.5, -40)), ('side room', (12, 4.5, -32)), ('yard', (0, 4.5, -160))):
         g.stand(*p, 0, 0); run(3); res[name] = (round(SS.Volume, 2), round(R.WetLevel, 1), round(R.DecayTime, 2), round(E.Delay, 2), round(E.WetLevel, 1))
     print('     ', res); ok('inside it echoes, outside it is much louder', res['yard'][0] > 1.6 * res['corridor'][0] and res['corridor'][1] > res['yard'][1] + 8 and res['side room'][1] > res['yard'][1] + 8)
     ok('  the small room sounds smaller than the corridor', res['side room'][2] < res['corridor'][2])
     X = g.game.GetService(g.game, 'Lighting'); g.stand(0, 4.5, -160, 0, 0); run(4); out = X.ExposureCompensation; g.stand(0, 4.5, -40, 0, 0); run(.25); mid = X.ExposureCompensation; run(4); ins = X.ExposureCompensation
-    ok('the camera adapts to the light, not at once', abs(out + .35) < .02 and abs(ins - .12) < .03 and out < mid < ins - .2, f'outside {out:.2f}, just inside {mid:.2f}, inside {ins:.2f}')
+    ok('the camera adapts to the light, not at once', abs(out + .35) < .02 and abs(ins - .22) < .03 and out < mid < ins - .2, f'outside {out:.2f}, just inside {mid:.2f}, inside {ins:.2f}')
     # his sounds
     ids = [str(q[2]) for q in g.sounds.values()]; have = lambda n: f'rbxassetid://{n}' in ids; g.stand(0, 4.5, -4, 0, 0)
     ok('sounds: pull-out and folding grip', have(136180792124884) and have(81825247415045))
