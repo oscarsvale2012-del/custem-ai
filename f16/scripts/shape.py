@@ -46,9 +46,14 @@ def polar(f, s, c, th, R=2.2, n=700):
     r = np.linspace(0, R, n)[None]; X = np.cos(th)[:, None] * r; Z = c + np.sin(th)[:, None] * r; v = f(s, X, Z); neg = v < 0; i = n - 1 - np.argmax(neg[:, ::-1], 1); i = np.clip(i, 0, n - 2); a = v[np.arange(len(th)), i]; b = v[np.arange(len(th)), i + 1]; t = np.clip(a / (a - b + 1e-12), 0, 1); q = r[0, i] + t * (r[0, 1] - r[0, 0]); return np.stack([np.cos(th) * q, c + np.sin(th) * q], 1)
 
 
-def ring(s, m=56):
-    """half outline from the top middle to the bottom middle; point number m lies on the sharp side edge"""
-    p = TI(s); c = p[0]; yc, zc, w = p[6], p[7], p[1]; e = np.arctan2(zc - c, max(yc, w)) if yc > w * .9 else 0.; t = np.linspace(0, 1, m + 1); g = 1.9 if yc > w * 1.04 else 1.15; up = np.pi / 2 - (np.pi / 2 - e) * (1 - (1 - t) ** g); dn = e - (e + np.pi / 2) * t[1:] ** g; return polar(body_f, s, c, np.r_[up, dn])
+K0, M0 = 16, 60                                   # point numbers on the half outline: K0 = edge of the canopy opening, M0 = sharp side edge
+
+
+def ring(s, m=M0):
+    """half outline from the top middle to the bottom middle (2 m + 1 points)"""
+    p = TI(s); c = p[0]; yc, zc, w, hu, nu = p[6], p[7], p[1], p[2], p[4]; ch = yc > w * .9; e = np.arctan2(zc - c, max(yc, w)) if ch else 0.; g = 1.9 if yc > w * 1.04 else 1.15
+    x = float(CI(np.clip(s, 2.93, 6.55))[1]) + .012 if s > 2.9 else .452 * w / .575; x = min(x, .80 * w); z = c + hu * (1 - (x / w) ** nu) ** (1 / nu); k = np.arctan2(z - c, x)
+    t = np.linspace(0, 1, K0 + 1); u1 = np.pi / 2 - (np.pi / 2 - k) * t; t = np.linspace(0, 1, m - K0 + 1)[1:]; u2 = k + (e - k) * (1 - (1 - t) ** g); t = np.linspace(0, 1, m + 1)[1:]; dn = e - (e + np.pi / 2) * t ** g; return polar(body_f, s, c, np.r_[u1, u2, dn])
 
 
 def full(half): return np.concatenate([half[::-1] * [-1, 1], half[1:]])                                           # left bottom -> top -> right bottom
