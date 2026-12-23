@@ -528,7 +528,7 @@ local function buildEffects(gun, muzzle, numbers, at)
 	end
 	local fx = { E = E, tip = tip, time = math.huge, strength = 0, cards = {}, sparks = {}, wisps = 0, wait = 0 }
 	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(255, 182, 108)
+	light.Color = Color3.fromRGB(255, 203, 146) -- burning gas, about as warm as a light bulb
 	light.Range = 14 + 4 * E.light
 	light.Brightness = 0
 	light.Shadows = true -- it lights up the room you are in, not the one behind the wall
@@ -683,7 +683,7 @@ local function updateEffects(gun, gunCFrame, eye, dt)
 	end
 	local level = fx.strength * math.exp(-46 * fx.time)
 	level = level &gt; 0.01 and level or 0
-	fx.light.Brightness = level * gun.config.Flash * E.light / 4.2 -- the suppressor keeps half of it to itself
+	fx.light.Brightness = level * gun.config.Flash * (E.light / 4.2) ^ 1.8 -- the suppressor keeps most of it to itself
 	fx.time = fx.time + dt
 	-- the barrel keeps smoking for a moment when the shooting stops
 	fx.wait = fx.wait - dt

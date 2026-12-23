@@ -111,7 +111,7 @@ It hangs back when you start, stop or strafe, floats in a jump, sinks when you l
 
 Every shot picks one of 16 flames for the front and one for each jet of gas, with its own size and angle, so no two look alike: two frames
 white-hot, two frames of dying orange gas. With it come glowing powder, a cloud of smoke, gas from the ejection port, a flickering light and a
-short dazzle of the camera. After the last shot the barrel keeps smoking for a moment. With the suppressor the rifle's flash is small, without it a star
+short dazzle of the camera. After the last shot the barrel keeps smoking for a moment. With the suppressor the rifle's flash is small and hardly lights the room, without it a star
 of five flames bursts from the flash hider; the Deagle throws a fireball and two more flames out of the slots on top of the barrel.
 
 ## Recoil

@@ -27,7 +27,7 @@ function snap()
 			local g = p:FindFirstChildOfClass("SurfaceGui") local im = g:FindFirstChildOfClass("ImageLabel")
 			if g.Enabled then s.flames[#s.flames + 1] = { flat(p.CFrame), p.Size.X, im.Image, im.ImageRectOffset.X / 1024, im.ImageRectOffset.Y / 1024, rgb(im.ImageColor3), im.ImageTransparency, g.Brightness } end
 		elseif p.Name == "Muzzle" or p.Name == "MuzzleBare" then
-			local l = p:FindFirstChildOfClass("PointLight") if l and l.Brightness > 0 then s.light = { p.Position.X, p.Position.Y, p.Position.Z, l.Brightness } end
+			local l = p:FindFirstChildOfClass("PointLight") if l and l.Brightness > 0 then s.light = { p.Position.X, p.Position.Y, p.Position.Z, l.Brightness, rgb(l.Color) } end
 		end
 	end
 	for _, d in ipairs(workspace:GetChildren()) do if d.Name == "Case" then s.cases[#s.cases + 1] = { flat(d.CFrame), { d.Size.X, d.Size.Y, d.Size.Z } } end end
@@ -76,6 +76,7 @@ TAKES = {
                                               (7.8, 'press', 'R'), (7.85, 'release', 'R'), (4.2, 'look', -3, 0, .5), (7.4, 'look', 6, 0, .6), (11.6, 'look', -22, 0, .40), (12.3, 'look', 24, 0, .45)]),
     'pistol': (11.0, (.6, -21, 2), 'Deagle', [(2.9, 'press', 'MouseButton1'), (2.95, 'release', 'MouseButton1'), (3.9, 'press', 'MouseButton2'), (4.8, 'press', 'MouseButton1'), (4.85, 'release', 'MouseButton1'), (5.7, 'press', 'MouseButton1'), (5.75, 'release', 'MouseButton1'), (6.0, 'press', 'MouseButton1'), (6.05, 'release', 'MouseButton1'),
                                                 (7.0, 'release', 'MouseButton2'), (7.6, 'press', 'R'), (7.65, 'release', 'R')]),
+    'glass': (4.2, (-1.6, -44, 15), 'Deagle', [(.5, 'look', 0, 5, .6), (1.9, 'press', 'MouseButton2'), (2.6, 'press', 'MouseButton1'), (2.65, 'release', 'MouseButton1'), (3.1, 'press', 'MouseButton1'), (3.15, 'release', 'MouseButton1')]),
     'move': (8.4, (0, -2.4, 0), 'AR15', [(2.8, 'go', 8, 0), (3.9, 'go', 15, 0), (4.9, 'press', 'LeftShift'), (4.9, 'go', 24, 0), (5.55, 'release', 'LeftShift'), (5.55, 'go', 0, 0), (6.2, 'press', 'MouseButton2'), (7.0, 'press', 'MouseButton1'), (7.4, 'release', 'MouseButton1'), (7.7, 'look', 14, 0, .5)]),
 }
 
@@ -125,7 +126,7 @@ def render(take, out, w, h, spp, first=0, last=None, step=1):
     cards = []
     for i in range(max((len(s['flames']) for s in F), default=0)):
         o = view.card('fire%d' % i, 0, 0, 1, 1, 0, view.flat('fire%d' % i, (1, 1, 1), 1, 0, 1, view.pics['flash_front'], 8)); cards.append(o)
-    pl = bpy.data.lights.new('muzzle', 'POINT'); pl.shadow_soft_size = .12; pl.color = (1, .47, .15); lo = bpy.data.objects.new('muzzle', pl); sc.collection.objects.link(lo); pl.use_nodes = True
+    pl = bpy.data.lights.new('muzzle', 'POINT'); pl.shadow_soft_size = .12; lo = bpy.data.objects.new('muzzle', pl); sc.collection.objects.link(lo); pl.use_nodes = True
     fo = pl.node_tree.nodes.new('ShaderNodeLightFalloff'); fo.inputs['Smooth'].default_value = 2; fo.inputs['Strength'].default_value = 1; pl.node_tree.links.new(fo.outputs['Linear'], pl.node_tree.nodes['Emission'].inputs['Strength'])
     most = max((len(s['cases']) for s in F), default=0); cases = []
     for i in range(most):
@@ -170,7 +171,7 @@ def render(take, out, w, h, spp, first=0, last=None, step=1):
                 m['glow'].inputs['Scale'].default_value = 1.6 * glow
                 for k_, (a, b) in enumerate(((u, 1 - v - .25), (u + .25, 1 - v - .25), (u + .25, 1 - v), (u, 1 - v))): o.data.uv_layers[0].data[k_].uv = (a, b)
         lo.hide_render = not s['light']
-        if s['light']: lo.location = view.Q @ Vector(s['light'][:3]); pl.energy = 240 * s['light'][3]
+        if s['light']: lo.location = view.Q @ Vector(s['light'][:3]); pl.energy = 240 * s['light'][3]; pl.color = [c ** 2.2 for c in s['light'][4]]
         aim = max(0, min(1, (54 - s['fov']) / 20)) if J['gun'] == 'AR15' else 0; cam.data.dof.use_dof = aim > .1; cam.data.dof.focus_distance = 30; cam.data.dof.aperture_fstop = 16 / max(.1, aim)
         sc.view_settings.exposure = exposure; sc.render.filepath = f'{out}/{f:04d}.png'; bpy.ops.render.render(write_still=True)
 
