@@ -1,7 +1,7 @@
 -- All sounds of the guns and the range. Feels for walls and a roof around the camera: in the open shots are louder.
 -- There is no echo and no reverb anywhere, and Roblox's own room echo is switched off too.
 local SoundService = game:GetService("SoundService")
-local Sounds = { inside = 0, candidates = {} }
+local Sounds = { inside = 0 }
 
 local folder = script.Parent
 local Settings = require(folder:WaitForChild("Settings"))
@@ -53,49 +53,19 @@ function Sounds.listen(at, ignore, dt)
 end
 
 ------------------------------------------------------------------ sounds in the world
-local BUILT_IN = { -- quiet stand-ins that come with Roblox, until the numbers in Settings.Sounds are filled in
-	HitConcrete = { "collide.mp3", "collide.wav" },
-	HitWood = { "snap.mp3", "snap.wav" },
-	HitMetal = { "electronicpingshort.wav", "electronicpingshort.mp3" },
-	HitDirt = { "grass.mp3", "grass.ogg" },
-	GlassCrack = { "snap.mp3", "snap.wav" },
-	GlassShatter = { "Glassbreak.wav", "glassbreak.mp3" },
-	WoodBreak = { "snap.mp3", "snap.wav" },
-}
-
+-- the number of a sound; of a list any one of them
 function Sounds.id(name)
-	local number = Settings.Sounds[name]
+	local number = name
+	if type(name) == "string" then
+		number = Settings.Sounds[name]
+	end
+	if type(number) == "table" then
+		number = number[math.random(1, #number)]
+	end
 	if number and number ~= 0 and number ~= "" then
 		return type(number) == "number" and string.format("rbxassetid://%.0f", number) or number
 	end
-	local list = BUILT_IN[name]
-	if not list then
-		return nil
-	end
-	for _, file in ipairs(list) do
-		local try = Sounds.candidates[file]
-		if try and try.TimeLength > 0 then
-			return try.SoundId
-		end
-	end
 	return nil
-end
-
--- which of the stand-ins exist in this version of Roblox?
-function Sounds.prepare()
-	for name, list in pairs(BUILT_IN) do
-		if (Settings.Sounds[name] or 0) == 0 then
-			for _, file in ipairs(list) do
-				if not Sounds.candidates[file] then
-					local s = Instance.new("Sound")
-					s.Name = file
-					s.SoundId = "rbxasset://sounds/" .. file
-					s.Parent = group
-					Sounds.candidates[file] = s
-				end
-			end
-		end
-	end
 end
 
 local anchor

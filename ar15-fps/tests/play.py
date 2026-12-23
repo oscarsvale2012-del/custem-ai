@@ -116,12 +116,23 @@ def look():
     ok('no echo and no reverb anywhere', ring == 0 and V.AmbientReverb.Name == 'NoReverb' and V.AcousticSimulationEnabled is False and V.ReverbEnabled is False, f'{ring} effects')
     X = g.game.GetService(g.game, 'Lighting'); g.stand(0, 4.5, -160, 0, 0); run(4); out = X.ExposureCompensation; g.stand(0, 4.5, -40, 0, 0); run(.25); mid = X.ExposureCompensation; run(4); ins = X.ExposureCompensation
     ok('the camera adapts to the light, not at once', abs(out + .35) < .02 and abs(ins - .22) < .03 and out < mid < ins - .2, f'outside {out:.2f}, just inside {mid:.2f}, inside {ins:.2f}')
-    # his sounds
-    ids = [str(q[2]) for q in g.sounds.values()]; have = lambda n: f'rbxassetid://{n}' in ids; g.stand(0, 4.5, -4, 0, 0)
-    ok('sounds: pull-out and folding grip', have(136180792124884) and have(81825247415045))
-    g.press('MouseButton2'); run(.5); g.release('MouseButton2'); run(.5); shoot((0, 4, -50)); g.press('R'); g.release('R'); run(4.5); ids += [str(q[2]) for q in g.sounds.values()]
-    ok('sounds: aim in, aim out, reload and bolt', have(117859315924080) and have(131579078619787) and ids[len(ids) // 2:].count('rbxassetid://6808988331') >= 2)
-
+    # every movement has its own sound, at the very moment it happens
+    g.stand(0, 4.5, -4, 0, 0); H_ = S.Handling; num = lambda e: f'rbxassetid://{e[1]:.0f}'; heard = lambda n: [(q[1], str(q[2])) for q in [*g.sounds.values()][n:]]
+    def timed(gun, clip, key, extra=()):
+        n = len(g.sounds); d = folder.Weapons[gun].Clips[clip]; ev = L.eval('require')(d).events; g.press(key); g.release(key); run(1 / 60); long = max(ev.values()); got = []; k = n; t = 1 / 60; now = []
+        while t < long + .3:
+            for q in heard(k): now.append((t, q[1]))
+            k = len(g.sounds); run(1 / 60); t += 1 / 60
+        want = [(ev[e], num(H_[gun][e])) for e in ev if H_[gun][e] is not None]; miss = [w for w in want if not any(abs(w[0] - q[0]) < .035 and w[1] == q[1] for q in now)]
+        ok(f'{gun} {clip}: every sound fits its movement', len(want) >= 6 and not miss and len(now) == len(want) + len(extra), f'{len(want)} sounds, {len(now)} heard, wrong {miss}')
+    shoot((0, 4, -50)); run(1); timed('AR15', 'Reload', 'R'); run(1.5); timed('AR15', 'SuppressorOff', 'T'); run(1); timed('AR15', 'SuppressorOn', 'T'); run(1); g.press('Two'); g.release('Two'); run(3); shoot((0, 4, -50)); run(1.5); timed('Deagle', 'Reload', 'R'); run(1)
+    ids = [str(q[2]) for q in g.sounds.values()]; ok('pulling out a gun does not sound like a shot', num(H_.AR15.pull_out) in ids and 'rbxassetid://9114696540' in ids and '6808988331' not in ' '.join(ids) and num(H_.AR15.pull_out) != 'rbxassetid://136180792124884')
+    # bullets: silent on the ground, out of the barrel, into the hole
+    g.press('One'); g.release('One'); run(3); quiet = lambda n: {i for _, i in heard(n)} - {'rbxassetid://136180792124884'} - {f'rbxassetid://{x:.0f}' for x in S.Sounds.CaseDrop.values()}
+    n = len(g.sounds); m = shoot((1.5, 0, -14), (0, 4.5, -4), n=4); run(1.5); ok('a bullet that hits the floor makes no sound', kinds(m).count('concrete') == 4 and not quiet(n), f'{kinds(m)} {quiet(n)}')
+    g.stand(0, 4.5, -4, 0, 0); run(5); g.lookAt(-3.5, 5.2, -40); run(.5); k = len(sent()); g.press('MouseButton1'); g.frame(1 / 60); g.release('MouseButton1'); last = lambda n: [o for o in g.workspace.GetDescendants(g.workspace).values() if o.Name == n][-1]; b, c, z = last('Bullet'), last('Case'), last('Muzzle'); hit = sent()[k:][0]; print(hit[0]); hit = hit[2].position if hit[0] == 'static' else [q for q in sent()[k:] if q[0] == 'static'][0][2].position; hit = np.array([hit.X, hit.Y, hit.Z]); w = np.array([*g.where(b).values()]); way = -w[3:].reshape(3, 3)[:, 2]; mz = at(z)
+    off = np.linalg.norm(np.cross(hit - mz, way)); ok('the bullet leaves the end of the barrel and flies to the hole', off < .06 and way @ (hit - mz) > 0 and np.linalg.norm(np.cross(w[:3] - mz, way)) < .06, f'{off:.3f} studs beside it; muzzle {mz.round(2)} bullet {w[:3].round(2)} way {way.round(3)} hit {hit.round(2)} eye {at(g.workspace.CurrentCamera).round(2)}')
+    v = c.AssemblyLinearVelocity; R = np.array([*g.where(g.workspace.CurrentCamera).values()][3:]).reshape(3, 3); v = R.T @ np.array([v.X, v.Y, v.Z]); ok('the empty case flies to the right, up and a little back, and not against your own body', v[0] > 8 and v[1] > 3 and 0 < v[2] < 7 and c.CollisionGroup == 'FPS_Debris', v.round(1))
 
 def plain():
     """the place before the 3D file is imported"""

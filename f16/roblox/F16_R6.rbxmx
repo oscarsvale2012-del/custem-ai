@@ -62,9 +62,10 @@ return {
 
 	-- a number is one of your own sounds, a text is a sound that comes with Roblox
 	Sounds = {
-		Gun = 136180792124884, -- the same shot as the rifle, only deeper and faster
+		Gun = 9116921804, -- a real minigun, goes round and round while you hold the button
+		GunLoop = { 0.35, 1.25 }, -- the piece of it (seconds) that is repeated
 		Missile = "rbxasset://sounds/Rocket whoosh 01.wav",
-		Explosion = "rbxasset://sounds/Rocket shot.wav",
+		Explosion = 9114086405 -- earth and a sharp bang,
 	},
 
 	-- numbers of the 3D files when they were uploaded with game/publish.py: the game then loads the jet by itself.
@@ -693,19 +694,22 @@ function Weapons.new(model, eye)
 	lamp.Brightness = 0
 	lamp.Parent = tip
 	self.lamp = lamp
-	self.voices = {}
-	for i = 1, 5 do
-		self.voices[i] = sound(tip, Settings.Sounds.Gun, 0.9, 0.72)
-	end
+	self.voice = sound(tip, Settings.Sounds.Gun, 0, 1)
+	self.voice.Looped = true
+	self.voice.PlaybackRegionsEnabled = true
+	self.voice.LoopRegion = NumberRange.new(Settings.Sounds.GunLoop[1], Settings.Sounds.GunLoop[2])
+	self.loud = 0
 	-- where the rounds land
 	local land = invisible("Land", box)
 	self.land = land
-	self.dust = emitter(land, self.pictures.GroundBlast, "Grid8x8", {
-		Size = numbers(0, 5, 1, 13),
-		Transparency = numbers(0, 0, 0.7, 0.25, 1, 1),
-		Lifetime = NumberRange.new(0.7, 1),
-		Speed = NumberRange.new(0, 0),
-		LightEmission = 0.1,
+	self.dust = emitter(land, self.pictures.Smoke, "Grid8x8", {
+		Color = ColorSequence.new(Color3.fromRGB(150, 134, 110)),
+		Size = numbers(0, 1.5, 0.3, 4, 1, 7),
+		Transparency = numbers(0, 0.2, 0.5, 0.55, 1, 1),
+		Lifetime = NumberRange.new(0.6, 1),
+		Speed = NumberRange.new(5, 9),
+		SpreadAngle = Vector2.new(20, 20),
+		Drag = 3,
 	})
 	return self
 end
@@ -732,9 +736,6 @@ function Weapons:shot()
 	self.flash:Emit(1)
 	self.haze:Emit(1)
 	self.lamp.Brightness = 5 + 5 * math.random()
-	local voice = self.voices[self.round % #self.voices + 1]
-	voice.PlaybackSpeed = 0.7 + 0.05 * math.random()
-	voice:Play()
 	local spread = CFrame.Angles((math.random() - 0.5) * 0.012, (math.random() - 0.5) * 0.012, 0)
 	local way = (self.muzzle * spread).LookVector
 	local from = self.muzzle.Position + way * 3
@@ -746,8 +747,8 @@ function Weapons:shot()
 	if hit then
 		local at = hit.Position
 		task.delay(reach / 1500, function()
-			self.land.CFrame = CFrame.new(at + Vector3.new(0, 3, 0))
-			self.dust:Emit(1)
+			self.land.CFrame = CFrame.new(at) * CFrame.Angles(math.pi / 2, 0, 0) -- the dust jumps up
+			self.dust:Emit(2)
 		end)
 	end
 	self.shake = math.min(1, self.shake + 0.25)
@@ -888,7 +889,7 @@ function Weapons:explode(at, target)
 	table.insert(self.flying, { lampOnly = lamp, time = 0 })
 	local far = (at - self.eye.Position).Magnitude
 	task.delay(math.min(far / 1600, 1), function() -- first you see it, then you hear it
-		sound(spot, Settings.Sounds.Explosion, 3, 0.42, 4000):Play()
+		sound(spot, Settings.Sounds.Explosion, 2, 0.85, 4000):Play()
 		self.shake = math.min(1.6, self.shake + 1.4 * math.clamp(1 - far / 1500, 0.1, 1))
 	end)
 	Debris:AddItem(spot, 7)
@@ -992,6 +993,19 @@ function Weapons:update(dt)
 	end
 	self.lamp.Brightness = self.lamp.Brightness * math.exp(-40 * dt)
 	self.wait = math.max(0, self.wait - dt)
+	-- one long roar as long as rounds come out, gone at once when you let go
+	local roar = self.firing and self.open &gt;= 1
+	if roar and not self.roaring then
+		self.voice:Play()
+	end
+	self.roaring = roar
+	if roar or self.loud &gt; 0 then
+		self.loud = go(self.loud, roar and 1 or 0, roar and 30 or 9)
+		self.voice.Volume = 1.1 * self.loud
+		if self.loud &lt;= 0 then
+			self.voice:Stop()
+		end
+	end
 	if self.firing and self.open &gt;= 1 and self.wait &lt;= 0 then
 		self.wait = 1 / Settings.GunRate
 		self:shot()

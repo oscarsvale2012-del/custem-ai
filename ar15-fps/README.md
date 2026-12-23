@@ -32,7 +32,7 @@ by itself (`Models` in `Settings`), so nothing has to be imported by hand. It ne
 *universe-places: write* for that one game.
 
 ```
-python scripts/publish.py roblox PLACE_ID saved            # `published` instead of `saved` makes it the live version, --sounds uploads sounds/World too
+python scripts/publish.py roblox PLACE_ID saved            # `published` instead of `saved` makes it the live version
 ```
 
 ## Put it into your own game
@@ -54,13 +54,8 @@ The scripts set the light and colours of the whole game. If you want to keep you
 Everything you may want to change is in the module `FPS_Guns > Settings`: sounds, keys, speeds, ammo, damage, recoil, scope glass (`GlassDark`), red dot,
 cursor, bodycam text and static (both off), light, how loud shots are, how many hits glass and doors take.
 
-**Your sounds** are already in there. Two things to know:
-
-* The number for *pull-out* is the same as the number for the *shot*. Put the right one into `PullOut`.
-* The bolt uses the same number as the reload.
-
-**More sounds**: the folder `roblox/sounds/World` has 11 files for what was still missing (glass, wood, concrete, metal, empty cases, turning the
-suppressor). Upload them in Studio (**Asset Manager > Import**) and write their numbers into `Settings`. Until then the game uses simple sounds that come with Roblox, where there is one that fits.
+**Sounds**: every movement of the hands has its own short sound, and it starts at the very moment the movement happens (`Handling` in the settings; the moments are the `events` in the clips). They are free
+sounds out of Roblox's own library (Pro Sound Effects), so nothing has to be uploaded. The rifle's shot, the folding grip and aim in/out are your own numbers. Bullets that hit the ground or a wall are silent.
 
 **No blood, anywhere.** There are no such pictures, models, scripts or settings in here, and `tests/play.py calm` checks that it stays that way. Do not upload pictures like that yourself either:
 Roblox checks every picture that is imported. There is still shooting in the game, so fill in the content questionnaire honestly.

@@ -1,5 +1,5 @@
 """Uploads the 3D files to Roblox and puts the finished place into a game that already exists, over Roblox Open Cloud:
-python publish.py game_dir place_id [saved|published] [--sounds]
+python publish.py game_dir place_id [saved|published]
 The key (Creator Dashboard > API keys; rights: assets read + write, universe-places write for this one game) is sent in the header x-api-key: from ROBLOX_KEY if it is set,
 otherwise something in front of this script has to add it. What is uploaded already is remembered in <game_dir>/uploaded.json and not sent twice."""
 import sys, os, json, time, uuid, struct, tempfile, hashlib, urllib.request, urllib.error
@@ -77,10 +77,6 @@ def main():
         ids = [once(f, os.path.basename(f)[:-4], 'Model', 'model/gltf-binary') for f in split(os.path.join(game, 'FPS_Models.glb'), tmp)]
     x = open(os.path.join(game, 'Bodycam_Range.rbxlx')).read(); assert x.count('Models = {},') == 1
     x = x.replace('Models = {},', 'Models = { ' + ', '.join(map(str, ids)) + ' },')
-    if '--sounds' in sys.argv:                                                   # fills only the empty lines of Settings.Sounds
-        for f in sorted(os.listdir(os.path.join(game, 'sounds/World'))):
-            n = f[:-4]; assert x.count(f'\t{n} = 0,') == 1, n
-            x = x.replace(f'\t{n} = 0,', f'\t{n} = {once(os.path.join(game, "sounds/World", f), n, "Audio", "audio/wav")},')
     v = call('POST', f'/universes/v1/{universe}/places/{place}/versions?versionType={mode}', x.encode(), 'application/xml')
     print(mode, 'version', v.get('versionNumber'), f'https://www.roblox.com/games/{place}')
 

@@ -222,6 +222,7 @@ function F.ApplyAngularImpulse(o, v) assert(typeof(v) == "Vector3" and not o.Anc
 function F.SetNetworkOwner(o) assert(not o.Anchored, "anchored parts have no owner") end
 function F.TakeDamage(o, n) o._p.Health = math.max(0, o._p.Health - n) end
 sounds, emitted, cases, shots, dirError = {}, 0, 0, 0, 0
+function F.Stop(o) o._p.Playing = false end
 function F.Play(o) if o._c.name == "Sound" then sounds[#sounds + 1] = { now, o._p.SoundId, o.Volume } elseif o._goal then for k, v in pairs(o._goal[2]) do o._goal[1][k] = v end end end
 function F.Emit(_, n) emitted = emitted + n end
 Instance = { new = function(c) return make(c) end }

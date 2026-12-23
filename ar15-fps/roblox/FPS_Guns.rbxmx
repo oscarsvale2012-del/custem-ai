@@ -275,7 +275,7 @@ end
 
 local function build(name, config)
 	local data = folder:WaitForChild("Weapons"):WaitForChild(name)
-	local gun = { name = name, config = config, rig = require(data:WaitForChild("Rig")), ammo = config.MagazineSize, clips = {}, parts = {}, offsets = {}, bones = {}, sounds = {}, can = {}, covered = false }
+	local gun = { name = name, config = config, rig = require(data:WaitForChild("Rig")), ammo = config.MagazineSize, clips = {}, parts = {}, offsets = {}, bones = {}, sounds = {}, fades = {}, sounding = {}, can = {}, covered = false }
 	local complete = false
 	for partName, info in pairs(gun.rig.Parts) do
 		complete = complete or (info.bone == "Gun" and Art.parts[partName] ~= nil)
@@ -360,14 +360,21 @@ local function build(name, config)
 		s.Parent = tip
 		return s
 	end
-	for event, sound in pairs({ PullOut = "PullOut", Reload = "Reload", grip_snap = "FoldingGrip", charge_back = "Bolt", slide_back = "Bolt", AimIn = "AimIn", AimOut = "AimOut", sup_turn = "SuppressorTurn", sup_turn2 = "SuppressorTurn", sup_off = "SuppressorOff", sup_seat = "SuppressorOn" }) do
-		local id = Sounds.id(sound)
+	for event, what in pairs(Settings.Handling[name] or {}) do -- every movement has its own sound
+		local id = Sounds.id(what[1])
 		if id then
-			gun.sounds[event] = voice(id, 0.8)
+			gun.sounds[event] = voice(id, what[2], what[3])
+			gun.fades[event] = what[4]
+		end
+	end
+	for _, event in ipairs({ "AimIn", "AimOut" }) do
+		local id = Sounds.id(event)
+		if id then
+			gun.sounds[event] = voice(id, 0.5)
 		end
 	end
 	for _, kind in ipairs({ "Shot", "ShotSuppressed" }) do
-		local id = Sounds.id(kind)
+		local id = Sounds.id(kind == "Shot" and config.ShotSound or kind)
 		if id and (kind == "Shot" or gun.rig.BareMuzzle) then
 			local list = {}
 			for i = 1, 5 do
@@ -554,11 +561,37 @@ local function springs()
 end
 local follow, push, loose, elbow = springs(), springs(), springs(), springs() -- right, up, ahead: see "weight" below
 local dip, falling = { 0, 0 }, 0
-local eye, aimLine, port = Vector3.new(), Vector3.new(0, 0, -1), CFrame.new()
+local eye, aimLine, port, tip = Vector3.new(), Vector3.new(0, 0, -1), CFrame.new(), Vector3.new() -- the eye, where the sights point, where the cases come out, the end of the barrel
 
 local CALM = { Equip = 40, AimIn = 17, AimOut = 15, Reload = 24, ReloadEmpty = 24, SuppressorOff = 24, SuppressorOn = 24 } -- see `carried`
 local HANDS_FULL = { Reload = true, ReloadEmpty = true, SuppressorOff = true, SuppressorOn = true }
-local START_SOUND = { Equip = "PullOut", Reload = "Reload", ReloadEmpty = "Reload", AimIn = "AimIn", AimOut = "AimOut" }
+local START_SOUND = { Equip = "pull_out", AimIn = "AimIn", AimOut = "AimOut" }
+
+-- plays a sound and remembers when it has to fade out
+local function hear(name)
+	local sound = gun.sounds[name]
+	if sound then
+		sound.Volume = (Settings.Handling[gun.name][name] or { 0, 0.5 })[2]
+		sound:Play()
+		if gun.fades[name] then
+			gun.sounding[name] = { sound = sound, time = 0, long = gun.fades[name], volume = sound.Volume }
+		end
+	end
+end
+
+local function fade(dt)
+	for name, s in pairs(gun.sounding) do
+		s.time = s.time + dt
+		if s.time &gt; s.long then
+			local left = 1 - (s.time - s.long) / 0.12
+			s.sound.Volume = s.volume * math.max(0, left)
+			if left &lt;= 0 then
+				s.sound:Stop()
+				gun.sounding[name] = nil
+			end
+		end
+	end
+end
 
 local function play(name)
 	action, actionTime = name, 0
@@ -566,9 +599,8 @@ local function play(name)
 	if pose and (name == "AimIn" or name == "AimOut") then -- the hands are already on their way: go on from where they are
 		actionTime = Sampler.nearest(gun.clips[name], pose, 0.32)
 	end
-	local sound = gun.sounds[START_SOUND[name]]
-	if sound then
-		sound:Play()
+	if START_SOUND[name] then
+		hear(START_SOUND[name])
 	end
 end
 
@@ -621,6 +653,7 @@ local function switchTo(name)
 	aiming = false
 end
 
+local lastDrop = 0
 local function eject(velocity)
 	local size = gun.rig.Case
 	local case = Instance.new("Part")
@@ -630,16 +663,26 @@ local function eject(velocity)
 	case.Color = Color3.fromRGB(196, 150, 74)
 	case.Material = Enum.Material.Metal
 	case.CanCollide = true -- bounces on the floor
+	case.CollisionGroup = World.group -- but never off your own body, which stands right next to the port
 	case.CanTouch = false
 	case.CanQuery = false
 	case.CastShadow = false
 	case.CFrame = port * CFrame.Angles(0, math.pi / 2, 0)
 	case.Parent = workspace
-	case.AssemblyLinearVelocity = velocity + port * Vector3.new(16 + 5 * math.random(), 13 + 5 * math.random(), 3 * math.random()) - port.Position
+	case.AssemblyLinearVelocity = velocity + port * Vector3.new(11 + 4 * math.random(), 6 + 4 * math.random(), 1.5 + 3 * math.random()) - port.Position -- right, up and a little back
 	case.AssemblyAngularVelocity = Vector3.new(30 * math.random(), 60 * math.random() - 30, 40)
-	Debris:AddItem(case, 2.5)
+	Debris:AddItem(case, 4)
+	if clock - lastDrop &gt; 0.09 then -- it clinks when it reaches the floor, not when it leaves the gun
+		lastDrop = clock
+		task.delay(0.55 + 0.1 * math.random(), function()
+			if case.Parent then
+				Sounds.at("CaseDrop", case.Position, 0.18)
+			end
+		end)
+	end
 end
 
+local bullets = 0
 local function shoot(cameraLook, velocity)
 	local config = gun.config
 	if gun.ammo &lt;= 0 then
@@ -674,7 +717,11 @@ local function shoot(cameraLook, velocity)
 		gun.voice = (gun.voice or 0) % #voices + 1
 		local s = voices[gun.voice]
 		s.PlaybackSpeed = (config.ShotSpeed or 1) * (0.97 + 0.06 * math.random()) -- no two shots sound the same
+		s.Volume = gun.covered and config.SuppressedVolume or config.ShotVolume
 		s:Play()
+		if config.ShotFade then
+			gun.sounding["shot" .. gun.voice] = { sound = s, time = 0, long = config.ShotFade, volume = s.Volume }
+		end
 	end
 	if gun.fx then
 		fireEffects(gun.fx)
@@ -689,7 +736,12 @@ local function shoot(cameraLook, velocity)
 	local way = aiming and wall[1] &lt; 0.03 and aimLine or cameraLook -- while aiming, the round goes where the sights point
 	Shot:Fire(eye, way, gun.name)
 	Fire:FireServer(eye, way, gun.name, gun.covered)
-	for _, hit in ipairs(Ballistics.trace(eye, way, Settings.Range, { player.Character, workspace.CurrentCamera })) do
+	local hits = Ballistics.trace(eye, way, Settings.Range, { player.Character, workspace.CurrentCamera })
+	if Settings.ShowBullets then -- it leaves the barrel and goes to exactly the place where the hole appears
+		bullets = bullets + 1
+		World.bullet(tip, hits[1] and hits[1].position or eye + way * math.min(Settings.Range, 700), bullets % 3 == 1)
+	end
+	for _, hit in ipairs(hits) do
 		if Ballistics.STATIC[hit.kind] then -- your own holes appear at once; glass and doors are up to the server
 			World.static(hit, way)
 		end
@@ -756,6 +808,7 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	Look.update(running, camera.ViewportSize.X)
 	dust.CFrame = CFrame.new(camera.CFrame.Position)
 	listen = listen + dt
+	World.fly(dt)
 	Look.adapt(Sounds.inside, dt)
 	if listen &gt; 0.2 then
 		Sounds.listen(camera.CFrame.Position, { camera, dust, player.Character }, listen)
@@ -898,9 +951,7 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		actionTime = actionTime + dt * tempo
 		for name, t in pairs(clip.events) do
 			if t &gt;= before and t &lt; actionTime then
-				if gun.sounds[name] then
-					gun.sounds[name]:Play()
-				end
+				hear(name)
 				if name == "sup_away" then -- it is out of sight, in the pouch
 					cover(false)
 				elseif name == "sup_show" then
@@ -1087,6 +1138,8 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 	local d, p = gun.rig.Aim, gun.rig.Port
 	aimLine = held * vector(d) - held.Position
 	port = held * CFrame.new(vector(p) * SCALE)
+	tip = held * (vector(gun.covered and gun.rig.Muzzle or gun.rig.BareMuzzle or gun.rig.Muzzle) * SCALE)
+	fade(dt)
 	if gun.lens then
 		updateDot(gun, held, eye)
 	end
@@ -2638,31 +2691,63 @@ return Sampler
 -- YOUR SOUNDS. Only the number of the sound; 0 = no sound.
 -- The files must be your own, or allowed for your game (Creator Dashboard &gt; the sound &gt; Permissions).
 local Sounds = {
-	FoldingGrip = 81825247415045,
-	Shot = 136180792124884, -- without the suppressor
+	Shot = 136180792124884, -- rifle without the suppressor
 	ShotSuppressed = 136180792124884, -- with the suppressor: made quieter and duller by the script
-	PullOut = 136180792124884, -- both guns. ATTENTION: this is the same number as the shot
-	Reload = 6808988331, -- both guns, starts with the reload
-	Bolt = 6808988331, -- pulling the charging handle or the slide. The same number as the reload
+	ShotDeagle = 9114696540, -- a real .50 Desert Eagle
 	AimIn = 117859315924080,
 	AimOut = 131579078619787,
 
-	-- not sent yet. Ready-made files are in the folder "sounds/World": upload them and put the numbers here
-	SuppressorTurn = 0,
-	SuppressorOff = 0,
-	SuppressorOn = 0,
-	HitConcrete = 0,
-	HitWood = 0,
-	HitMetal = 0,
-	HitDirt = 0,
-	GlassCrack = 0,
-	GlassShatter = 0,
-	WoodBreak = 0,
-	CaseDrop = 0,
+	-- bullets that hit the ground or a wall make NO sound. Only these do, and quietly:
+	HitWood = 9125992940,
+	HitMetal = 9120102442,
+	GlassCrack = 9114590645,
+	GlassShatter = 9114593205,
+	WoodBreak = 9119482971,
+	CaseDrop = { 9113631210, 9113631437, 9113631432 }, -- empty cases on the floor
+}
+
+-- one short sound for every movement of the hands, played at the very moment it happens in the animation:
+-- { number, volume, speed, seconds until it fades out }. All of them are free sounds from Roblox's own library (Pro Sound Effects)
+local CLOTH, GRAB, CLICK, CLINK, SEAT = 9113822732, 9114702107, 9120098445, 9120102442, 9119727134
+local PUMP, SMACK, TURN, HANDLE, HOLSTER = 9112912000, 9113823745, 9118043651, 9116362330, 9114701864
+local Handling = {
+	AR15 = {
+		cloth = { CLOTH, 0.35, 1, 0.7 },
+		pull_out = { HANDLE, 0.5, 1.1, 0.9 },
+		grip_snap = { 81825247415045, 0.8 }, -- the folding grip
+		mag_release = { CLICK, 0.6, 1 },
+		mag_out = { GRAB, 0.55, 1.25, 0.45 },
+		mag_touch = { CLINK, 0.3, 0.9 },
+		mag_seat = { SEAT, 0.9, 1 },
+		slap = { SMACK, 0.7, 1.2, 0.3 },
+		charge_back = { PUMP, 0.75, 1.15, 0.6 }, -- back and forward again in one go
+		grab = { GRAB, 0.35, 1.1, 0.35 },
+		shoulder = { CLOTH, 0.3, 0.9, 0.6 },
+		sup_grab = { GRAB, 0.3, 1.3, 0.3 },
+		sup_turn = { TURN, 0.4, 1.15, 0.34 },
+		sup_turn2 = { TURN, 0.4, 1.25, 0.34 },
+		sup_off = { CLINK, 0.45, 0.8 },
+		sup_away = { CLOTH, 0.35, 1, 0.7 },
+		sup_show = { CLOTH, 0.35, 1.1, 0.7 },
+		sup_touch = { CLINK, 0.3, 1.1 },
+		sup_seat = { SEAT, 0.5, 1.2 },
+	},
+	Deagle = {
+		cloth = { CLOTH, 0.35, 1, 0.7 },
+		pull_out = { HOLSTER, 0.55, 1.1, 0.8 },
+		mag_release = { CLICK, 0.6, 1.1 },
+		mag_out = { GRAB, 0.5, 1.4, 0.4 },
+		mag_touch = { CLINK, 0.3, 1 },
+		mag_seat = { SEAT, 0.8, 1.15 },
+		slide_back = { PUMP, 0.7, 1.3, 0.55 }, -- back and forward again in one go
+		grab = { GRAB, 0.35, 1.2, 0.35 },
+		shoulder = { CLOTH, 0.3, 0.95, 0.6 },
+	},
 }
 
 return {
 	Sounds = Sounds,
+	Handling = Handling,
 
 	-- numbers of the 3D files when they were uploaded with scripts/publish.py: the game then loads them by itself.
 	-- Empty = you imported FPS_Models.glb by hand
@@ -2743,7 +2828,8 @@ return {
 
 			Flash = 14,
 			ShotVolume = 2,
-			ShotSpeed = 0.88, -- a little deeper than the rifle
+			ShotSound = "ShotDeagle",
+			ShotFade = 1.1, -- seconds, so that no long tail rolls after it
 		},
 	},
 
@@ -2764,6 +2850,7 @@ return {
 
 	-- smoke, flash and flying cases
 	MuzzleEffects = true,
+	ShowBullets = true, -- a thin bright streak from the barrel to the hit
 	EjectCases = true,
 	ScreenFlash = 1, -- how much the camera is dazzled by a shot, 0 = off
 
@@ -2812,7 +2899,7 @@ return {
 <Item class="ModuleScript" referent="R11"><Properties><string name="Name">Sounds</string><ProtectedString name="Source">-- All sounds of the guns and the range. Feels for walls and a roof around the camera: in the open shots are louder.
 -- There is no echo and no reverb anywhere, and Roblox's own room echo is switched off too.
 local SoundService = game:GetService("SoundService")
-local Sounds = { inside = 0, candidates = {} }
+local Sounds = { inside = 0 }
 
 local folder = script.Parent
 local Settings = require(folder:WaitForChild("Settings"))
@@ -2864,49 +2951,19 @@ function Sounds.listen(at, ignore, dt)
 end
 
 ------------------------------------------------------------------ sounds in the world
-local BUILT_IN = { -- quiet stand-ins that come with Roblox, until the numbers in Settings.Sounds are filled in
-	HitConcrete = { "collide.mp3", "collide.wav" },
-	HitWood = { "snap.mp3", "snap.wav" },
-	HitMetal = { "electronicpingshort.wav", "electronicpingshort.mp3" },
-	HitDirt = { "grass.mp3", "grass.ogg" },
-	GlassCrack = { "snap.mp3", "snap.wav" },
-	GlassShatter = { "Glassbreak.wav", "glassbreak.mp3" },
-	WoodBreak = { "snap.mp3", "snap.wav" },
-}
-
+-- the number of a sound; of a list any one of them
 function Sounds.id(name)
-	local number = Settings.Sounds[name]
+	local number = name
+	if type(name) == "string" then
+		number = Settings.Sounds[name]
+	end
+	if type(number) == "table" then
+		number = number[math.random(1, #number)]
+	end
 	if number and number ~= 0 and number ~= "" then
 		return type(number) == "number" and string.format("rbxassetid://%.0f", number) or number
 	end
-	local list = BUILT_IN[name]
-	if not list then
-		return nil
-	end
-	for _, file in ipairs(list) do
-		local try = Sounds.candidates[file]
-		if try and try.TimeLength &gt; 0 then
-			return try.SoundId
-		end
-	end
 	return nil
-end
-
--- which of the stand-ins exist in this version of Roblox?
-function Sounds.prepare()
-	for name, list in pairs(BUILT_IN) do
-		if (Settings.Sounds[name] or 0) == 0 then
-			for _, file in ipairs(list) do
-				if not Sounds.candidates[file] then
-					local s = Instance.new("Sound")
-					s.Name = file
-					s.SoundId = "rbxasset://sounds/" .. file
-					s.Parent = group
-					Sounds.candidates[file] = s
-				end
-			end
-		end
-	end
 end
 
 local anchor
@@ -3148,7 +3205,6 @@ function World.static(hit, direction)
 		if math.random() &lt; 0.25 then
 			sparks(at, out, 5)
 		end
-		Sounds.at("HitConcrete", at, 0.7)
 	elseif kind == "wood" then
 		local s = between(0.75, 1.05)
 		sticker("hole_wood" .. math.random(1, 3), at, n, s, s, 0, target, Color3.fromRGB(52, 34, 20))
@@ -3158,18 +3214,16 @@ function World.static(hit, direction)
 			sticker("exit_wood" .. math.random(1, 2), hit.exit, hit.exitNormal, s * 1.1, s * 1.1, 0, target, Color3.fromRGB(52, 34, 20))
 			chips(hit.exit, direction, 4, WOOD, Enum.Material.Wood, 4, 26)
 		end
-		Sounds.at("HitWood", at, 0.7)
+		Sounds.at("HitWood", at, 0.3)
 	elseif kind == "metal" then
 		sticker("hole_metal1", at, n, 0.62, 0.62, between(0, 6.28), target)
 		sparks(at, out, math.random(9, 16))
-		Sounds.at("HitMetal", at, 0.6)
+		Sounds.at("HitMetal", at, 0.25)
 	elseif kind == "dirt" then
 		cloud(at, n, Color3.fromRGB(108, 92, 70), 1.7, 10, 0.8)
 		chips(at, n, math.random(4, 7), Color3.fromRGB(78, 64, 48), Enum.Material.Ground, 1.4, 24)
-		Sounds.at("HitDirt", at, 0.6)
 	else
 		cloud(at, n, Color3.fromRGB(180, 172, 160), 0.7, 4, 0.5)
-		Sounds.at("HitDirt", at, 0.4)
 	end
 end
 
@@ -3189,7 +3243,7 @@ function World.door(piece, at, normal, exit, exitNormal, direction, broken)
 		cloud(p, n, WOOD, 0.6, 4, 0.5)
 		chips(p, n, 3, WOOD, Enum.Material.Wood, 4, 16)
 		chips(exit and cf:PointToWorldSpace(exit) or p, direction, 5, WOOD, Enum.Material.Wood, 5, 30)
-		Sounds.at("HitWood", p, 0.8)
+		Sounds.at("HitWood", p, 0.4)
 	end
 	for i, b in ipairs(broken) do
 		if b.Parent and i &lt;= 6 then
@@ -3198,7 +3252,7 @@ function World.door(piece, at, normal, exit, exitNormal, direction, broken)
 		end
 	end
 	if #broken &gt; 0 then
-		Sounds.at("WoodBreak", broken[1].Position, 1, 0.85)
+		Sounds.at("WoodBreak", broken[1].Position, 0.8)
 	end
 end
 
@@ -3321,14 +3375,52 @@ function World.glass(pane, x, y, seed, broken, direction, power)
 		Lifetime = NumberRange.new(0.3, 0.9), Speed = NumberRange.new(4, 26), Drag = 3, Acceleration = Vector3.new(0, -60, 0), SpreadAngle = Vector2.new(46, 46),
 		Size = keys(0, 0.05, 1, 0.03), Transparency = keys(0, 0.2, 0.7, 0.5, 1, 1),
 	})
-	Sounds.at(broken and "GlassShatter" or "GlassCrack", at, broken and 1.2 or 0.8, broken and 1 or 1.5)
+	Sounds.at(broken and "GlassShatter" or "GlassCrack", at, broken and 0.9 or 0.4)
+end
+
+-- the bullet itself: a thin bright streak that leaves the barrel and flies to the place where it hits
+local flying = {}
+local SPEED = 1500
+function World.bullet(from, to, bright)
+	local way = to - from
+	local far = way.Magnitude
+	if far &lt; 3 or #flying &gt; 30 then
+		return
+	end
+	local p = Instance.new("Part")
+	p.Name = "Bullet"
+	p.Anchored = true
+	p.CanCollide, p.CanTouch, p.CanQuery, p.CastShadow = false, false, false, false
+	p.Material = Enum.Material.Neon
+	p.Color = Color3.fromRGB(255, 214, 140)
+	p.Transparency = bright and 0.15 or 0.6
+	local long = math.min(bright and 7 or 4, far * 0.5)
+	p.Size = Vector3.new(0.035, 0.035, long)
+	way = way.Unit
+	p.CFrame = CFrame.lookAt(from + way * long * 0.5, to)
+	p.Parent = stuff
+	table.insert(flying, { part = p, way = way, left = far - long })
+end
+
+function World.fly(dt)
+	for i = #flying, 1, -1 do
+		local f = flying[i]
+		local step = math.min(SPEED * dt, f.left)
+		if f.left &lt;= 0 then
+			f.part:Destroy()
+			table.remove(flying, i)
+		else
+			f.part.CFrame = f.part.CFrame + f.way * step
+			f.left = f.left - step
+		end
+	end
 end
 
 -- somebody else fires
 function World.shot(shooter, gun, covered, origin)
 	if shooter ~= Players.LocalPlayer.UserId then
 		local config = Settings.Weapons[gun]
-		Sounds.at(covered and "ShotSuppressed" or "Shot", origin, covered and config.SuppressedVolume or config.ShotVolume, config.ShotSpeed)
+		Sounds.at(covered and "ShotSuppressed" or config.ShotSound or "Shot", origin, covered and config.SuppressedVolume or config.ShotVolume, config.ShotSpeed)
 	end
 end
 
@@ -3355,7 +3447,6 @@ function World.start()
 			crack(pane, x, y, seed)
 		end
 	end
-	Sounds.prepare()
 end
 
 return World

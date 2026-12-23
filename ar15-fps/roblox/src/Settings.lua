@@ -3,31 +3,63 @@
 -- YOUR SOUNDS. Only the number of the sound; 0 = no sound.
 -- The files must be your own, or allowed for your game (Creator Dashboard > the sound > Permissions).
 local Sounds = {
-	FoldingGrip = 81825247415045,
-	Shot = 136180792124884, -- without the suppressor
+	Shot = 136180792124884, -- rifle without the suppressor
 	ShotSuppressed = 136180792124884, -- with the suppressor: made quieter and duller by the script
-	PullOut = 136180792124884, -- both guns. ATTENTION: this is the same number as the shot
-	Reload = 6808988331, -- both guns, starts with the reload
-	Bolt = 6808988331, -- pulling the charging handle or the slide. The same number as the reload
+	ShotDeagle = 9114696540, -- a real .50 Desert Eagle
 	AimIn = 117859315924080,
 	AimOut = 131579078619787,
 
-	-- not sent yet. Ready-made files are in the folder "sounds/World": upload them and put the numbers here
-	SuppressorTurn = 0,
-	SuppressorOff = 0,
-	SuppressorOn = 0,
-	HitConcrete = 0,
-	HitWood = 0,
-	HitMetal = 0,
-	HitDirt = 0,
-	GlassCrack = 0,
-	GlassShatter = 0,
-	WoodBreak = 0,
-	CaseDrop = 0,
+	-- bullets that hit the ground or a wall make NO sound. Only these do, and quietly:
+	HitWood = 9125992940,
+	HitMetal = 9120102442,
+	GlassCrack = 9114590645,
+	GlassShatter = 9114593205,
+	WoodBreak = 9119482971,
+	CaseDrop = { 9113631210, 9113631437, 9113631432 }, -- empty cases on the floor
+}
+
+-- one short sound for every movement of the hands, played at the very moment it happens in the animation:
+-- { number, volume, speed, seconds until it fades out }. All of them are free sounds from Roblox's own library (Pro Sound Effects)
+local CLOTH, GRAB, CLICK, CLINK, SEAT = 9113822732, 9114702107, 9120098445, 9120102442, 9119727134
+local PUMP, SMACK, TURN, HANDLE, HOLSTER = 9112912000, 9113823745, 9118043651, 9116362330, 9114701864
+local Handling = {
+	AR15 = {
+		cloth = { CLOTH, 0.35, 1, 0.7 },
+		pull_out = { HANDLE, 0.5, 1.1, 0.9 },
+		grip_snap = { 81825247415045, 0.8 }, -- the folding grip
+		mag_release = { CLICK, 0.6, 1 },
+		mag_out = { GRAB, 0.55, 1.25, 0.45 },
+		mag_touch = { CLINK, 0.3, 0.9 },
+		mag_seat = { SEAT, 0.9, 1 },
+		slap = { SMACK, 0.7, 1.2, 0.3 },
+		charge_back = { PUMP, 0.75, 1.15, 0.6 }, -- back and forward again in one go
+		grab = { GRAB, 0.35, 1.1, 0.35 },
+		shoulder = { CLOTH, 0.3, 0.9, 0.6 },
+		sup_grab = { GRAB, 0.3, 1.3, 0.3 },
+		sup_turn = { TURN, 0.4, 1.15, 0.34 },
+		sup_turn2 = { TURN, 0.4, 1.25, 0.34 },
+		sup_off = { CLINK, 0.45, 0.8 },
+		sup_away = { CLOTH, 0.35, 1, 0.7 },
+		sup_show = { CLOTH, 0.35, 1.1, 0.7 },
+		sup_touch = { CLINK, 0.3, 1.1 },
+		sup_seat = { SEAT, 0.5, 1.2 },
+	},
+	Deagle = {
+		cloth = { CLOTH, 0.35, 1, 0.7 },
+		pull_out = { HOLSTER, 0.55, 1.1, 0.8 },
+		mag_release = { CLICK, 0.6, 1.1 },
+		mag_out = { GRAB, 0.5, 1.4, 0.4 },
+		mag_touch = { CLINK, 0.3, 1 },
+		mag_seat = { SEAT, 0.8, 1.15 },
+		slide_back = { PUMP, 0.7, 1.3, 0.55 }, -- back and forward again in one go
+		grab = { GRAB, 0.35, 1.2, 0.35 },
+		shoulder = { CLOTH, 0.3, 0.95, 0.6 },
+	},
 }
 
 return {
 	Sounds = Sounds,
+	Handling = Handling,
 
 	-- numbers of the 3D files when they were uploaded with scripts/publish.py: the game then loads them by itself.
 	-- Empty = you imported FPS_Models.glb by hand
@@ -108,7 +140,8 @@ return {
 
 			Flash = 14,
 			ShotVolume = 2,
-			ShotSpeed = 0.88, -- a little deeper than the rifle
+			ShotSound = "ShotDeagle",
+			ShotFade = 1.1, -- seconds, so that no long tail rolls after it
 		},
 	},
 
@@ -129,6 +162,7 @@ return {
 
 	-- smoke, flash and flying cases
 	MuzzleEffects = true,
+	ShowBullets = true, -- a thin bright streak from the barrel to the hit
 	EjectCases = true,
 	ScreenFlash = 1, -- how much the camera is dazzled by a shot, 0 = off
 

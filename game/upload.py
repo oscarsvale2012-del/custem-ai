@@ -26,8 +26,8 @@ def post(path, x):
     for t in (45,) * 7 + (0,):
         try: return P.call('POST', path, x, 'application/xml')
         except SystemExit as e:
-            if 'Server is busy' not in str(e) or not t: raise
-            print('   Roblox is busy (is the game open in Studio? close it), next try in', t, 's', flush=True); time.sleep(t * P.PAUSE)
+            if not any(q in str(e) for q in ('Server is busy', 'HTTP 500', 'HTTP 502', 'HTTP 503', 'HTTP 504')) or not t: raise
+            print('   Roblox is busy (is the game open in Studio? close it), next try in', t, 's |', str(e)[-90:], flush=True); time.sleep(t * P.PAUSE)
 
 
 def main():

@@ -23,9 +23,10 @@ return {
 
 	-- a number is one of your own sounds, a text is a sound that comes with Roblox
 	Sounds = {
-		Gun = 136180792124884, -- the same shot as the rifle, only deeper and faster
+		Gun = 9116921804, -- a real minigun, goes round and round while you hold the button
+		GunLoop = { 0.35, 1.25 }, -- the piece of it (seconds) that is repeated
 		Missile = "rbxasset://sounds/Rocket whoosh 01.wav",
-		Explosion = "rbxasset://sounds/Rocket shot.wav",
+		Explosion = 9114086405 -- earth and a sharp bang,
 	},
 
 	-- numbers of the 3D files when they were uploaded with game/publish.py: the game then loads the jet by itself.
