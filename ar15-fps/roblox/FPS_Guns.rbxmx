@@ -787,17 +787,17 @@ RunService:BindToRenderStep("Guns_Update", Enum.RenderPriority.Camera.Value + 1,
 		local used = math.max(0, math.min(climb[3], down))
 		climb[1], climb[3] = climb[1] - used, climb[3] - used
 	end
-	local s = Settings.SwayAmount * (aiming and 0.3 or 1)
+	local s = Settings.SwayAmount * (1 - 0.7 * aim)
 	local sx = Sampler.spring(swayX, math.max(-6, math.min(6, turnX)), 3.2, 0.42, dt) * 0.012 * s
 	local sy = Sampler.spring(swayY, math.max(-6, math.min(6, turnY)), 3.2, 0.42, dt) * 0.010 * s
 	local sl = Sampler.spring(lean, root.CFrame.RightVector:Dot(v) / 24, 2.4, 0.7, dt) * 0.05 * s
 	local sway = CFrame.new(-sx * 0.5, -sy * 0.5, 0) * CFrame.Angles(-sy, sx, sx * 1.4 - sl)
 	-- weight: arms and gun stay behind when the body starts, stops, jumps or lands, swing past and settle; what is loose keeps rattling
-	local j = Settings.JiggleAmount * (aiming and 0.35 or 1)
+	local j = Settings.JiggleAmount * (1 - 0.65 * aim)
 	local speeds, tension = { v:Dot(look.RightVector), v.Y, v:Dot(look.LookVector) }, {}
 	for i = 1, 3 do
-		local slow = Sampler.spring(follow[i], math.max(-45, math.min(45, speeds[i])), 1.3, 0.9, dt)
-		tension[i] = math.max(-1.2, math.min(1.2, (speeds[i] - slow) / 20))
+		local now = math.max(-45, math.min(45, speeds[i]))
+		tension[i] = math.max(-1.2, math.min(1.2, (now - Sampler.spring(follow[i], now, 1.3, 0.9, dt)) / 20))
 		Sampler.spring(push[i], tension[i], 3.4, 0.40, dt)
 	end
 	if humanoid.FloorMaterial == Enum.Material.Air then
