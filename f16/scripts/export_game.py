@@ -52,12 +52,12 @@ def split_x(o, u):
     bpy.data.objects.remove(o); return R
 
 
-def relief(h, r, pitch, depth=2.7, metal=.22):
+def relief(h, r, pitch, depth=2.7, metal=.34):
     """height picture -> normal picture, rough picture -> metal and rough picture"""
     h = h.astype(np.float32) / 255 * depth / pitch; dx = cv2.Sobel(h, cv2.CV_32F, 1, 0, ksize=3) / 8; dy = -cv2.Sobel(h, cv2.CV_32F, 0, 1, ksize=3) / 8; n = np.dstack([-dx, -dy, np.ones_like(h)]); return n / np.linalg.norm(n, axis=2, keepdims=True), np.dstack([np.ones_like(h), r.astype(np.float32) / 255, np.full_like(h, metal)])
 
 
-def sheet(name, W, H, items, metal=.22):
+def sheet(name, W, H, items, metal=.34):
     """several skins side by side in one picture. items: (skin, x, y, w, h, crop)"""
     C = np.zeros((H, W, 3), np.uint8); N = np.zeros((H, W, 3), np.float32) + [0, 0, 1]; M = np.zeros((H, W, 3), np.float32) + [1, .5, metal]
     for s, x, y, w, h, (a, b, c, d) in items:
