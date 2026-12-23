@@ -340,9 +340,9 @@ local function eject(velocity)
 	case.CanQuery = false
 	case.CastShadow = false
 	case.CFrame = port * CFrame.Angles(0, math.pi / 2, 0)
+	case.Parent = workspace
 	case.AssemblyLinearVelocity = velocity + port * Vector3.new(16 + 5 * math.random(), 13 + 5 * math.random(), 3 * math.random()) - port.Position
 	case.AssemblyAngularVelocity = Vector3.new(30 * math.random(), 60 * math.random() - 30, 40)
-	case.Parent = workspace
 	Debris:AddItem(case, 1)
 end
 
