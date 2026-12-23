@@ -10,7 +10,12 @@ FPS, SUB = 30, 4
 SNAP = r'''
 local function rgb(c) return c and { c[1], c[2], c[3] } or { 0.88, 0.95, 1 } end
 local function flat(c) local o = { c.Position.X, c.Position.Y, c.Position.Z } for i = 1, 9 do o[3 + i] = c.r[i] end return o end
-function carryOn(x, y, z) local c = workspace.CurrentCamera c.CFrame = c.CFrame - c.CFrame.Position + Vector3.new(x, y, z) end
+function carryOn(x, y, z) -- the body has to come along, or the server refuses the shots
+	local c = workspace.CurrentCamera
+	local way = Vector3.new(x, y, z) - c.CFrame.Position
+	c.CFrame = c.CFrame + way
+	for _, p in ipairs(player.Character:GetDescendants()) do if p:IsA("BasePart") then p.CFrame = p.CFrame + way end end
+end
 function walkWith(x, z) player.Character.HumanoidRootPart.AssemblyLinearVelocity = Vector3.new(x, 0, z) end
 function snap()
 	local cam = workspace.CurrentCamera
@@ -27,6 +32,29 @@ function snap()
 	end
 	for _, d in ipairs(workspace:GetChildren()) do if d.Name == "Case" then s.cases[#s.cases + 1] = { flat(d.CFrame), { d.Size.X, d.Size.Y, d.Size.Z } } end end
 	return s
+end
+local known, count = {}, 0
+-- what has become different in the range since the last time: { number, thing } is new, { number, place, clearness } has moved, { number } is gone
+function changes()
+	local seen, out = {}, {}
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name ~= "Case" and not d:IsDescendantOf(player.Character) and not d:IsDescendantOf(workspace.CurrentCamera) then
+			local at, clear = flat(d.CFrame), d.Transparency
+			local key, k = table.concat(at, " ") .. " " .. clear, known[d]
+			seen[d] = true
+			if not k then
+				local dec, s = d:FindFirstChildOfClass("Decal"), d.Size
+				count = count + 1
+				known[d] = { count, key }
+				out[#out + 1] = { count, { d.Name, d.ClassName, { s.X, s.Y, s.Z }, at, dec and dec.Texture or "", dec and rgb(dec._p.Color3 or { 1, 1, 1 }) or rgb(d.Color), clear, d._p.Shape and d._p.Shape.Name or "Block", d._p.Mesh or "", d.Material.Name } }
+			elseif k[2] ~= key then
+				k[2] = key
+				out[#out + 1] = { k[1], at, clear }
+			end
+		end
+	end
+	for d, k in pairs(known) do if not seen[d] then known[d] = nil out[#out + 1] = { k[1] } end end
+	return out
 end
 function lampsOf() local o = {} for _, d in ipairs(workspace:GetDescendants()) do if d.ClassName == "SurfaceLight" then local p = d.Parent
 	o[#o + 1] = { flat(p.CFrame), { p.Size.X, p.Size.Y, p.Size.Z }, d.Face.Name, d.Brightness, d.Range, rgb(d.Color), d.Shadows } end end return o end
@@ -57,9 +85,7 @@ def record(name, out):
     long, (x, z, turned), gun, plan = TAKES[name]
     L, g, S, folder, client = game.world(at=(x, 4.5, z)); L.execute(SNAP); L.execute('math.randomseed(7)')
     S.StartWith = gun; client(); g.stand(x, 4.5, z, math.radians(turned), 0); g.gravity = True
-    static = [p for p in py(g.dump()) if not p[8].startswith(('AR15_', 'DE_', 'Left Arm', 'Right Arm', 'Pic_')) and p[0] not in ('Dot', 'Flame', 'Muzzle', 'MuzzleBare')]
-    for p in static: p[5] = [p[5][str(i)] if isinstance(p[5], dict) else p[5][i] for i in range(3)]
-    J = dict(fps=FPS, gun=gun, sun=[g.sunAt()[k] for k in 'XYZ'], static=static, lamps=py(g.lampsOf()), frames=[], shots=[]); plan = sorted(plan, key=lambda q: q[0]); looks = []; t = 0; vel = np.zeros(2); want = np.zeros(2); shots = 0
+    J = dict(fps=FPS, gun=gun, sun=[g.sunAt()[k] for k in 'XYZ'], things={}, lamps=py(g.lampsOf()), frames=[], shots=[]); plan = sorted(plan, key=lambda q: q[0]); looks = []; t = 0; vel = np.zeros(2); want = np.zeros(2); shots = 0
     for f in range(int(long * FPS)):
         for _ in range(SUB):
             while plan and plan[0][0] <= t + 1e-9:
@@ -74,8 +100,11 @@ def record(name, out):
             x += go[0] * h; z += go[1] * h; g.walkWith(float(go[0]), float(go[1])); g.carryOn(float(x), 4.5, float(z)); g.frame(h); t += h
             if g.shots > shots: J['shots'].append(t); shots = g.shots
         s = py(g.snap()); s['glass'] = py(g.sightGlass()) if gun == 'AR15' else None; J['frames'].append(s)
-    J['marks'] = [[p[0], p[1], p[2], p[3], p[4], [p[5][str(i)] if isinstance(p[5], dict) else p[5][i] for i in range(3)], *p[6:]] for p in py(g.dump()) if p[0] == 'Mark']
-    json.dump(J, open(out, 'w')); print(name, len(J['frames']), 'frames,', len(J['shots']), 'shots,', len(J['marks']), 'holes,', len(static), 'things,', len(J['lamps']), 'lamps')
+        for i, *q in py(g.changes()):
+            if not q: J['things'][i]['gone'] = f                                    # [number]
+            elif len(q) == 1: J['things'][i] = dict(new=q[0], born=f, moves=[], gone=None)
+            else: J['things'][i]['moves'].append([f, *q])
+    json.dump(J, open(out, 'w')); print(name, len(J['frames']), 'frames,', len(J['shots']), 'shots,', sum(q['born'] > 0 for q in J['things'].values()), 'new things,', sum(q['gone'] is not None for q in J['things'].values()), 'gone,', len(J['things']), 'things,', len(J['lamps']), 'lamps')
 
 
 def render(take, out, w, h, spp, first=0, last=None, step=1):
@@ -83,7 +112,7 @@ def render(take, out, w, h, spp, first=0, last=None, step=1):
     from mathutils import Matrix, Vector
     J = json.load(open(take)); F = J['frames']; last = len(F) if last is None else min(last, len(F)); os.makedirs(out, exist_ok=True)
     sc = view.start(w, h, spp); sc.render.fps = FPS; sc.render.use_motion_blur = True; sc.render.motion_blur_shutter = .45
-    for p in J['static']: view.thing(p)
+    things = [(view.thing(q['new']), q) for q in J['things'].values() if not (q['new'][6] >= 1 and not q['moves']) and not q['new'][8].startswith('Pic_')]
     for l in J['lamps']: view.lamp(*l)
     view.sun(J['sun']); cam = view.camera(); moving = [cam]
     names = {n for s in F for n in s['parts']}; parts = {}
@@ -101,7 +130,6 @@ def render(take, out, w, h, spp, first=0, last=None, step=1):
     most = max((len(s['cases']) for s in F), default=0); cases = []
     for i in range(most):
         s = next(q['cases'][i] for q in F if len(q['cases']) > i); cases.append(view.thing(['Case', 'Part', s[1], s[0], '', [.77, .59, .29], 0, 'Cylinder', '', 'Metal'])); cases[-1].visible_shadow = True
-    marks = [view.thing(m) for m in J['marks']]
     # keys for everything that moves, so that quick movements blur
     def put(o, M, f):
         o.matrix_world = M; o.rotation_mode = 'QUATERNION'
@@ -110,6 +138,13 @@ def render(take, out, w, h, spp, first=0, last=None, step=1):
         o['q'] = [*o.rotation_quaternion]
         for c in ('location', 'rotation_quaternion', 'scale'): o.keyframe_insert(c, frame=f)
     lo_, hi_ = max(0, first - 1), min(len(F), last + 1)
+    for o, q in things:                                             # planks and splinters that fall, doors that swing
+        was = (q['born'], q['new'][3])
+        for f, at, _ in q['moves']:
+            if q['new'][8]: a, b = view.fit(q['new'][8], was[1], q['new'][2]), view.fit(q['new'][8], at, q['new'][2])
+            else: a, b = view.matrix(was[1], q['new'][2]), view.matrix(at, q['new'][2])
+            if f - was[0] > 1 or was[0] == q['born']: put(o, a, f - 1)
+            put(o, b, f); was = (f, at)
     for f in range(lo_, hi_):
         s = F[f]; put(cam, view.matrix(s['camera']), f)
         for n, o in parts.items():
@@ -123,8 +158,8 @@ def render(take, out, w, h, spp, first=0, last=None, step=1):
         for n, o in parts.items(): o.hide_render = n not in s['parts'] or ('Glass' not in n and s['parts'][n][2] > .9)
         if glass: glass['lens'].hide_render = not s['glass']; glass['dot'].hide_render = not (s['glass'] and s['glass'][2])
         for i, o in enumerate(cases): o.hide_render = i >= len(s['cases'])
-        t = (f + 1) / FPS; done = sum(q <= t for q in J['shots']); per = len(marks) / max(1, len(J['shots']))
-        for i, o in enumerate(marks): o.hide_render = i >= done * per
+        for o, q in things:
+            clear = next((c for g, _, c in reversed(q['moves']) if g <= f), q['new'][6]); o.hide_render = f < q['born'] or (q['gone'] is not None and f >= q['gone']) or clear >= 1 or q['new'][0] in ('Muzzle', 'MuzzleBare')
         for i, o in enumerate(cards):
             o.hide_render = i >= len(s['flames'])
             if not o.hide_render:

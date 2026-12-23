@@ -212,7 +212,11 @@ function F.Destroy(o) for _, c in ipairs({ unpack(o._k) }) do F.Destroy(c) end o
 function F.GetAttribute(o, k) return o._a[k] end
 function F.SetAttribute(o, k, v) o._a[k] = v end
 function F.GetMass(o) local s = o._p.Size return s.X * s.Y * s.Z * 0.7 end
-function F.ApplyImpulse(o, v) assert(typeof(v) == "Vector3" and not o.Anchored) o._p.AssemblyLinearVelocity = o._p.AssemblyLinearVelocity + v / F.GetMass(o) pushed = (pushed or 0) + 1 end
+function F.ApplyImpulse(o, v)
+	assert(typeof(v) == "Vector3" and not o.Anchored) pushed = (pushed or 0) + 1
+	for _, w in ipairs(F.GetDescendants(workspace)) do if w._c.name == "WeldConstraint" and w._p.Part1 == o then return end end -- part of a door that hangs: the whole door takes the push
+	o._p.AssemblyLinearVelocity = o._p.AssemblyLinearVelocity + v / F.GetMass(o)
+end
 function F.ApplyImpulseAtPosition(o, v, p) assert(typeof(p) == "Vector3") F.ApplyImpulse(o, v) end
 function F.ApplyAngularImpulse(o, v) assert(typeof(v) == "Vector3" and not o.Anchored) end
 function F.SetNetworkOwner(o) assert(not o.Anchored, "anchored parts have no owner") end
@@ -352,17 +356,19 @@ end) end
 function F.Fire(o, ...) fire(o.Event, ...) end
 -- only for pictures: what is loose falls down and stays where it lands
 local function fall(dt)
-	for _, d in ipairs(F.GetDescendants(workspace)) do
-		if (d.Name == "Chip" or d.Name == "Case" or d.Name == "Shard" or d.Name:match("^W_Door")) and not d.Anchored and not d._rest then
-			local held, main = false, true
-			for _, w in ipairs(F.GetDescendants(workspace)) do if w._c.name == "WeldConstraint" and w._p.Part1 == d then held = true end end
-			if held then rawset(d, "_rest", d.Name ~= "Shard") else
-				local v = d._p.AssemblyLinearVelocity + vec(0, -120 * dt, 0) d._p.AssemblyLinearVelocity = v
-				local move = v * dt
-				if d.Position.Y + move.Y < 0.03 then move = vec(0, 0.02 + 0.03 * math.random() - d.Position.Y, 0) rawset(d, "_rest", true) if d.Name ~= "Case" then d._p.CFrame = CFrame.new(d.Position) * CFrame.Angles(math.pi / 2 * (d.Name == "Shard" and d.Size.X < 0.1 and 0 or 1), 0, d.Name == "Shard" and math.pi / 2 or 0) end end
-				d._p.CFrame = cf(d._p.CFrame.p + move, d._p.CFrame.r)
-				for _, w in ipairs(F.GetDescendants(workspace)) do if w._c.name == "WeldConstraint" and w._p.Part0 == d and w._p.Part1._p.Parent then w._p.Part1._p.CFrame = cf(w._p.Part1._p.CFrame.p + move, w._p.Part1._p.CFrame.r) end end
+	local all, held, hangs = F.GetDescendants(workspace), {}, {}
+	for _, w in ipairs(all) do if w._c.name == "WeldConstraint" and w._p.Part0 and w._p.Part1 and w._p.Part1._p.Parent then held[w._p.Part1] = true hangs[w._p.Part0] = hangs[w._p.Part0] or {} table.insert(hangs[w._p.Part0], w._p.Part1) end end
+	for _, d in ipairs(all) do
+		local wood = d.Name:match("^W_Door")
+		if (d.Name == "Chip" or d.Name == "Case" or d.Name == "Shard" or wood) and not held[d] and not rawget(d, "_rest") and not d.Anchored then
+			local v = d._p.AssemblyLinearVelocity + vec(0, -120 * dt, 0) d._p.AssemblyLinearVelocity = v
+			local move = v * dt
+			if d.Position.Y + move.Y < 0.03 then
+				move = vec(0, 0.02 + 0.03 * (wood and 1 or math.random()) - d.Position.Y, 0) rawset(d, "_rest", true)
+				if d.Name ~= "Case" then d._p.CFrame = CFrame.new(d.Position) * CFrame.Angles(math.pi / 2 * (d.Name == "Shard" and d.Size.X < 0.1 and 0 or 1), 0, d.Name == "Shard" and math.pi / 2 or 0) end
 			end
+			d._p.CFrame = cf(d._p.CFrame.p + move, d._p.CFrame.r)
+			for _, p in ipairs(hangs[d] or {}) do p._p.CFrame = cf(p._p.CFrame.p + move, p._p.CFrame.r) end
 		end
 	end
 end
