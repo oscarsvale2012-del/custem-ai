@@ -23,13 +23,13 @@ def clouds(work, shot, fr, cams):
     l = f'{work}/cam_{shot}_{fr[0]}.txt'; o = f'{work}/sky_{shot}_{fr[0]}.bin'; open(l, 'w').write('\n'.join(' '.join('%.7f' % v for v in r) for r in rows)); subprocess.run([os.environ['SKY'], o, str(W), '2', '4.9', '1', l, str(H)], check=True); return np.memmap(o, np.float32, 'r').reshape(-1, H, W, 3)
 
 
-def tracers(v, f, muz, aim, f0=17, f1=54, speed=1050., wide=.045, near=0.):
+def tracers(v, f, muz, aim, f0=17, f1=54, speed=1050., wide=.045, near=0., ln=.011):
     """glowing 20 mm rounds; five start in every picture"""
     d = fx.unit(np.asarray(aim) - muz)
     for g in range(f0, min(f1, f + 1)):
         for k in range(5):
             r = fx.nr('tc', g, k); t = (f - g + 1 - (k + r.uniform()) / 5) / X.FPS; e = fx.unit(d + r.normal(0, .0022, 3))
-            if 0 < t < 1.5 and speed * t > near: q = lambda x: muz + e * speed * x * (1 - .16 * x) - np.array([0, 0, 4.9]) * x * x; v.streak(q(max(near / speed, t - .011)), q(t), wide, (1., .60, .16), 7, .7)
+            if 0 < t < 1.5 and speed * t > near: q = lambda x: muz + e * speed * x * (1 - .16 * x) - np.array([0, 0, 4.9]) * x * x; v.streak(q(max(near / speed, t - ln)), q(t), wide, (1., .60, .16), 7, .7)
 
 
 def gun_smoke(v, f, muz, f0=17, f1=54):
@@ -71,12 +71,12 @@ def frame(shot, f, J, sky, cam, work):
 
 def cockpit(f, c, a, z, sky, cam):
     """seen by the pilot: the cockpit is one picture that shakes, the world outside moves"""
-    on = X.firing(f); s = X.shake(f, 1.) * (3.2 if on else .8); v = fx.View(sky, np.full((H, W), 1e6, np.float32), (cam[:3], cam[3:6], cam[6:9], cam[9:12], cam[12]), SUN); tg = np.array([14 - f * .20, 760., 10 + f * .05]); hit = 40; aim = np.array([14 - hit * .20, 760, 10 + hit * .05 + 2.2]); tracers(v, f, MUZ, aim, wide=.09, near=60.)
+    on = X.firing(f); s = X.shake(f, 1.) * (3.2 if on else .8); v = fx.View(sky, np.full((H, W), 1e6, np.float32), (cam[:3], cam[3:6], cam[6:9], cam[9:12], cam[12]), SUN); tg = np.array([14 - f * .20, 760., 10 + f * .05]); hit = 40; aim = np.array([14 - hit * .20, 760, 10 + hit * .05 + 2.2]); tracers(v, f, MUZ, aim, wide=.05, near=5., ln=.0035)
     if f < hit + 2: [v.streak(tg + np.array(p), tg + np.array(q), w, (1, 1, 1), 0) for p, q, w in ()]; drone(v, tg)
     fx.blast(v, tg if f < hit else np.array([14 - hit * .2, 760 - (f - hit) * 1.5, 10 + hit * .05]), (f - hit) / X.FPS, 17., 9, wind=(0, 0, 0), n=130)
     if on: r = fx.nr('cf', f); [v.add((-1.25 + r.normal(0, .12), 4.6 + r.uniform(0, 2), .42 + r.normal(0, .1)), .35, .10, (.7, .7, .7), 0, 0, r.integers(99), r.uniform(0, 6)) for _ in range(5)]
     v.paint(); g = fx.nr('cl', f).uniform(.5, 1.) if on else 0
-    if on: v.glow((-1.1, 4.9, .10), .55, fx.ORANGE, .30 * g, 1, .4)
+    if on: v.glow((-1.1, 4.9, .10), .55, fx.ORANGE, .42 * g, 1, .4)
     M = np.array([[1.012, 0, s[0] - .006 * W], [0, 1.012, s[1] - .006 * H]], np.float32); c, a = cv2.warpAffine(c, M, (W, H), borderMode=cv2.BORDER_REPLICATE), cv2.warpAffine(a[..., 0], M, (W, H), borderMode=cv2.BORDER_REPLICATE)[..., None]; lx = np.clip(1 - np.arange(W) / (W * .75), 0, 1)[None, :, None] ** 1.5; return c * (1 + np.array([1., .62, .28]) * .30 * g * lx) + v.I * (1 - a)
 
 

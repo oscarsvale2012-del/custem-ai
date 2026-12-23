@@ -51,7 +51,7 @@ K0, M0 = 16, 60                                   # point numbers on the half ou
 
 def ring(s, m=M0):
     """half outline from the top middle to the bottom middle (2 m + 1 points)"""
-    p = TI(s); c = p[0]; yc, zc, w, hu, nu = p[6], p[7], p[1], p[2], p[4]; ch = yc > w * .9; e = np.arctan2(zc - c, max(yc, w)) if ch else 0.; g = 1.9 if yc > w * 1.04 else 1.15
+    p = TI(s); c = p[0]; yc, zc, w, hu, nu = p[6], p[7], p[1], p[2], p[4]; e = np.arctan2(zc - c, max(yc, w)); g = np.clip((yc / w - .86) / .20, 0, 1); g = 1.15 + .75 * g * g * (3 - 2 * g)
     x = max(float(CI(np.clip(s, C0, C1))[0]) + .010, .025) if s > C0 else min(.025 + (C0 - s) * .5, .26); x = min(x, .80 * w); z = c + hu * (1 - (x / w) ** nu) ** (1 / nu); k = np.arctan2(z - c, x)
     t = np.linspace(0, 1, K0 + 1); u1 = np.pi / 2 - (np.pi / 2 - k) * t; t = np.linspace(0, 1, m - K0 + 1)[1:]; u2 = k + (e - k) * (1 - (1 - t) ** g); t = np.linspace(0, 1, m + 1)[1:]; dn = e - (e + np.pi / 2) * t ** g; return polar(body_f, s, c, np.r_[u1, u2, dn])
 

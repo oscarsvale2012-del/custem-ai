@@ -115,7 +115,7 @@ def rocket(v, tail, back, f, size=1.):
 def afterburner(v, nozzle, back, f, power=1., r0=.36, n=34):
     """long blue-orange flame with standing knots"""
     r = nr('ab', f); p, b = np.asarray(nozzle, float), unit(back); fl = r.uniform(.92, 1.08); L = 5.2 * power * fl
-    for i in range(n): t = (i + r.uniform(0, 1)) / n; k = .5 + .5 * np.cos(t * L / .62 * 2 * np.pi); R = r0 * (1.0 - .55 * t) * (.86 + .14 * k); c = np.array([.20, .30, 1.]) * (1 - t) ** 3 * .55 + np.array([1., .44, .10]) * (.34 + 1.0 * t * (1 - t)); v.glow(p + b * (t * L - .1), R * 1.5, c, (.62 * (1 - t) ** 1.2 + .5 * k * (1 - t) ** 2) * power * .85, 0, .42)
+    for i in range(n): t = (i + r.uniform(0, 1)) / n; k = .5 + .5 * np.cos(t * L / .62 * 2 * np.pi); R = r0 * (1.0 - .55 * t) * (.86 + .14 * k); c = np.array([.20, .30, 1.]) * (1 - t) ** 4 * .22 + np.array([1., .47, .12]) * (.36 + 1.0 * t * (1 - t)); v.glow(p + b * (t * L - .1), R * 1.5, c, (.62 * (1 - t) ** 1.2 + .5 * k * (1 - t) ** 2) * power * .85, 0, .42)
     [v.glow(p + b * (.36 + .62 * i), .30 * (1 - .10 * i), (1., .76, .40), 1.7 * .74 ** i * power * fl, 0, .30) for i in range(6)]; v.glow(p + b * .8, 2.6, (1., .55, .22), .22 * power, .2, .5)
 
 

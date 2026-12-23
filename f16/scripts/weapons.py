@@ -79,7 +79,7 @@ SPOTS['POD'] = ('pod', .62, 4.75, -1.42, 0)
 
 
 def build(skip=()):
-    [skin(n, **k) for n, k in (('w120', dict(metal=.1)), ('w9x', dict(metal=.1)), ('wjdam', dict(metal=.05)), ('wtank', {}), ('wpod', {}))]; P = lambda n, c, r=.5, m=.1, **k: paint(n, c, r, float(m), bump=.05, grain=700, **k); P('finlight', '#8f9396', .5, wear=.25); P('fingrey', '#5a5e61', .5, wear=.25); P('sooty', '#1b1b1b', .8, 0); flat('seeker', '#1d232b', .04); flat('podglass', '#1a1512', .03, .6)
+    [skin(n, **k) for n, k in (('w120', dict(metal=.1)), ('w9x', dict(metal=.1)), ('wjdam', dict(metal=.05)), ('wtank', {}), ('wpod', {}))]; P = lambda n, c, r=.5, m=.1, **k: paint(n, c, r, float(m), bump=.05, grain=700, **k); P('finlight', '#a4a7a9', .5, wear=.25); P('fingrey', '#74777b', .5, wear=.25); P('sooty', '#1b1b1b', .8, 0); flat('seeker', '#1d232b', .04); flat('podglass', '#1a1512', .03, .6)
     for f in (aim120, aim9x, jdam, tank, pylon, launcher, pod): UNITS[f.__name__] = unit(f.__name__, f)
     out = {n: hang(UNITS[w], n, x, s, z, a) for n, (w, x, s, z, a) in SPOTS.items() if n not in skip}
     for n in UNITS: c = bpy.data.collections[n]; c.hide_render = c.hide_viewport = True

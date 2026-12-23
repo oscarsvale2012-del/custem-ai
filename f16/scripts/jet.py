@@ -23,7 +23,7 @@ def grid(name, G, mat, uv=None, cyc=False, sharp=40, keep=None, flip=False, soli
     return o
 
 
-def skin(name, metal=.22, bump=1.0, alpha=None, dist=.0016, to=None):
+def skin(name, metal=.34, bump=1.0, alpha=None, dist=.0016, to=None):
     """material from the painted pictures"""
     m = bpy.data.materials.new('skin_' + name); m.use_nodes = True; t = m.node_tree; N, L = t.nodes, t.links; b = N['Principled BSDF']; b.inputs['Metallic'].default_value = metal
     def im(x, data): i = N.new('ShaderNodeTexImage'); i.image = bpy.data.images.load(f'{SK[0]}/{name}_{x}.png', check_existing=True); i.interpolation = 'Cubic'; i.extension = 'EXTEND'; i.image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'; return i
@@ -180,9 +180,9 @@ def gun_mask(path):
 def materials():
     skin('body_r'); skin('body_l', alpha='a'); skin('body_l', alpha='b', to='s_hatch'); [skin(n) for n in ('duct', 'wing_tl', 'wing_tr', 'wing_bl', 'wing_br', 'fin_l', 'fin_r', 'stab', 'vent')]
     P = lambda n, c, r=.5, m=.2, **k: paint(n, c, r, float(m), bump=.05, grain=700, **k)
-    P('s_frame', '#5b5f63', .48, wear=.25, dust=.05); P('s_lip', '#767b7e', .48, wear=.3); P('s_plain', '#62666a'); P('s_rail', '#6a6e72', wear=.3); P('s_cap', '#3d4043'); P('s_finbase', '#565a5e'); P('s_hotgrey', '#54575a', .5, wear=.3, scr=.2); P('inside', '#1a1b1c', .8, 0); P('velvet', '#0e0f10', .9, 0); P('dark', '#232426', .5, .1); P('black', '#070707', .7, 0); P('ductwhite', '#a9adb0', .45, .0); P('steelish', '#6c7074', .35, .8); P('hotdark', '#1f1f20', .6, .3); P('probe', '#8d9194', .35, .5)
+    P('s_frame', '#85898f', .40, wear=.25, dust=.05); P('s_lip', '#aaabab', .40, wear=.35, wearcol='#c4c3be'); P('s_plain', '#888b91', .42); P('s_rail', '#909396', .42, wear=.3); P('s_cap', '#63666b', .42); P('s_finbase', '#767a82', .42); P('s_hotgrey', '#706f6e', .42, wear=.3, scr=.2); P('inside', '#1a1b1c', .8, 0); P('velvet', '#0e0f10', .9, 0); P('dark', '#232426', .5, .1); P('black', '#070707', .7, 0); P('ductwhite', '#a9adb0', .45, .0); P('steelish', '#6c7074', .35, .8); P('hotdark', '#1f1f20', .6, .3); P('probe', '#8d9194', .35, .5)
     P('hotring', '#4c4b4a', .42, .75, wear=.3); P('nozgap', '#1b1a1a', .5, .6); P('petal', '#6a6764', .40, .8, wear=.35, scr=.4, var=.35, dust=.15); P('nozin', '#8a857c', .55, .25, var=.4); P('nozback', '#1c1b1a', .7, 0); P('flameholder', '#4a4744', .5, .6); P('gunsteel', '#4b4d50', .32, .85, wear=.4); P('sootsteel', '#2a2a2b', .55, .6, var=.3)
-    glass('smoke', (.84, .82, .75, 1), .0, .030); flat('navred', '#7a1410', .12); flat('navgreen', '#0f5a2c', .12); flat('lens', '#c9ccc8', .1)
+    glass('smoke', (.80, .84, .83, 1), .0, .040); flat('navred', '#7a1410', .12); flat('navgreen', '#0f5a2c', .12); flat('lens', '#c9ccc8', .1)
 
 
 def pilot():

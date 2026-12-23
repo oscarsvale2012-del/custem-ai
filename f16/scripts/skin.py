@@ -4,7 +4,8 @@ import numpy as np, cv2, sys, os
 from PIL import Image, ImageDraw, ImageFont
 import shape as F
 HERE = os.path.dirname(os.path.abspath(__file__)); PPM = 585                                                    # pixels per metre
-UP, LOW, RAD = np.array([72, 76, 80.]), np.array([102, 107, 111.]), np.array([90, 93, 96.])                   # top grey, lower grey, nose cone
+UP, LOW, RAD = np.array([113, 117, 125.]), np.array([156, 158, 161.]), np.array([157, 151, 144.])            # darker grey in the middle, light grey, warm nose cone
+PRI = np.array([192, 191, 186.])                                                                               # bare edge: paint rubbed off by the wind
 rng = np.random.default_rng(16)
 
 
@@ -16,7 +17,7 @@ def noise(h, w, sx, sy, seed):
 class Skin:
     def __init__(s, name, x0, x1, y0, y1, mirror=False, base=UP, ppm=PPM, to=None):
         s.name, s.x0, s.x1, s.y0, s.y1, s.mir, s.p = name, x0, x1, y0, y1, mirror, ppm; s.w, s.h = round((x1 - x0) * ppm), round((y1 - y0) * ppm); s.to = to
-        s.lines = np.zeros((s.h, s.w), np.uint8); s.dots = np.zeros_like(s.lines); s.col = np.ones((s.h, s.w, 3), np.float32) * np.array(base, np.float32); s.tone = np.ones((s.h, s.w), np.float32); s.up = np.zeros((s.h, s.w), np.float32); s.rough = np.full((s.h, s.w), .50, np.float32); s.ink = np.zeros((s.h, s.w), np.float32); s.inkcol = np.zeros((s.h, s.w, 3), np.float32); s.dirt = np.zeros((s.h, s.w), np.float32); s.n = 0; s.flip = False; s.wrap = False
+        s.lines = np.zeros((s.h, s.w), np.uint8); s.dots = np.zeros_like(s.lines); s.col = np.ones((s.h, s.w, 3), np.float32) * np.array(base, np.float32); s.tone = np.ones((s.h, s.w), np.float32); s.up = np.zeros((s.h, s.w), np.float32); s.rough = np.full((s.h, s.w), .42, np.float32); s.edge = np.zeros((s.h, s.w), np.float32); s.ink = np.zeros((s.h, s.w), np.float32); s.inkcol = np.zeros((s.h, s.w, 3), np.float32); s.dirt = np.zeros((s.h, s.w), np.float32); s.n = 0; s.flip = False; s.wrap = False
 
     def px(s, x, y): return ((s.x1 - x) if s.mir else (x - s.x0)) * s.p, (s.y1 - y) * s.p
     def P(s, pts): q = [s.px(*(s.to(*a) if s.to else a)) for a in pts]; return np.round(np.array(q) * 16).astype(np.int32)
@@ -46,7 +47,7 @@ class Skin:
     def panel(s, pts, r=.03, screws=.045, tone=None, mm=2.4, inset=.014, col=None, raised=0., rough=None, seed=None):
         """a hatch or skin panel: seam, screws inside the edge, its own slightly different grey"""
         o = s.round_poly(pts, r) if r else list(pts); s.line(o, mm, cyc=True); s.n += 1; m = np.zeros((s.h, s.w), np.uint8); q = s.P(s.fine(o + [o[0]])); cv2.fillPoly(m, [q], 255, cv2.LINE_AA, 4); k = m.astype(np.float32) / 255
-        t = tone if tone is not None else 1 + np.random.default_rng(s.n * 7 + s.w).uniform(-.045, .045); s.tone *= 1 - k + k * t
+        t = tone if tone is not None else 1 + np.random.default_rng(s.n * 7 + s.w).uniform(-.05, .05); s.tone *= 1 - k + k * t
         if col is not None: s.col[:] = s.col * (1 - k[..., None]) + np.array(col, np.float32) * k[..., None]
         if rough is not None: s.rough[:] = s.rough * (1 - k) + rough * k
         if raised: s.up += k * raised
@@ -92,12 +93,16 @@ class Skin:
 
     def save(s, out, streak=1., sz=1.):
         h, w, p = s.h, s.w, s.p; L = s.lines.astype(np.float32) / 255; D = s.dots.astype(np.float32) / 255; B = lambda a, r: cv2.GaussianBlur(a, (0, 0), r * p)
-        halo = np.clip(B(L, .012) * 5.0, 0, 1); wide = np.clip(B(L, .045) * 9, 0, 1); n1 = noise(h, w, .55 * p, .35 * p, 1 + w % 97) * .6 + noise(h, w, .14 * p, .09 * p, 2) * .4; n2 = noise(h, w, .03 * p, .022 * p, 3); n3 = noise(h, w, 3, 3, 4); st = noise(h, w, .9 * p, .007 * p, 5) * .6 + noise(h, w, .35 * p, .004 * p, 6) * .4; st *= np.clip(.5 + .6 * noise(h, w, .5 * p, .3 * p, 7), 0, 1.6)
-        patch = np.clip(noise(h, w, .10 * p, .07 * p, 8) - 1.35, 0, 1) * np.clip(noise(h, w, .5 * p, .4 * p, 9) * .5 + .5, 0, 1)
-        t = s.tone * (1 + .022 * n1 + .010 * n2 + .009 * n3 + .017 * streak * st + .07 * patch) * (1 - .10 * halo * np.clip(.7 + .5 * n1, 0, 1.4) - .05 * wide * np.clip(.4 + .8 * n1, 0, 1.4)); c = s.col * t[..., None]
+        halo = np.clip(B(L, .010) * 5.0, 0, 1); wide = np.clip(B(L, .055) * 9, 0, 1); n1 = noise(h, w, .55 * p, .35 * p, 1 + w % 97) * .6 + noise(h, w, .14 * p, .09 * p, 2) * .4; n2 = noise(h, w, .03 * p, .022 * p, 3); n3 = noise(h, w, 3, 3, 4); st = noise(h, w, .9 * p, .007 * p, 5) * .6 + noise(h, w, .35 * p, .004 * p, 6) * .4; st *= np.clip(.5 + .6 * noise(h, w, .5 * p, .3 * p, 7), 0, 1.6)
+        patch = np.clip(noise(h, w, .10 * p, .07 * p, 8) - 1.35, 0, 1) * np.clip(noise(h, w, .5 * p, .4 * p, 9) * .5 + .5, 0, 1); big = noise(h, w, 1.5 * p, .8 * p, 11)
+        # the wind pulls dirt and oil out of every gap: soft trails behind lines and screws
+        q = 4; z = cv2.resize(np.maximum(L, .55 * D), (w // q, h // q), interpolation=cv2.INTER_AREA); N = int(.55 * p / q); K = np.exp(-np.arange(N) / (.13 * p / q)); K = np.r_[np.zeros(N - 1), K][None].astype(np.float32); K = K if s.mir else K[:, ::-1]; tr = cv2.resize(cv2.filter2D(z, cv2.CV_32F, K, borderType=cv2.BORDER_CONSTANT), (w, h), interpolation=cv2.INTER_LINEAR); thin = np.clip(.45 + .75 * noise(h, w, .5 * p, .012 * p, 12), 0, 1.7); trail = 1 - np.exp(-tr * thin * .55)
+        sh = max(1, round(.0035 * p)); lip = np.roll(L, -sh if s.mir else sh, 1) * (1 - L)                                    # light catches the edge behind a gap
+        t = s.tone * (1 + .026 * big + .020 * n1 + .010 * n2 + .009 * n3 + .011 * streak * st + .04 * patch) * (1 - .15 * halo * np.clip(.8 + .5 * n1, 0, 1.5) - .075 * wide * np.clip(.5 + .7 * n1, 0, 1.4) - .17 * trail) * (1 + .10 * lip); c = s.col * t[..., None]
+        chip = np.clip(s.edge * 1.25 + .16 * n2 + .10 * n3 - .38, 0, 1) * np.clip(s.edge * 3, 0, 1); c = c * (1 - .85 * chip[..., None]) + PRI * (1 + .03 * n2[..., None]) * .85 * chip[..., None]
         worn = np.clip(1 - .16 * np.clip(n2 + .6 * n3 - .6, 0, 2) - .06 * st * streak, .35, 1); k = np.clip(s.ink * worn, 0, 1)[..., None]; c = c * (1 - k) + s.inkcol / np.maximum(s.ink, 1e-3)[..., None] * k * (1 + .02 * n1[..., None])
-        d = np.clip(s.dirt * (1 + .35 * n1 + .25 * st), 0, .92)[..., None]; c = c * (1 - d) + np.array([34, 34, 35.]) * d; c *= (1 - .62 * L - .22 * D * (1 - L))[..., None]; hg = 1 - np.clip(B(L, .0022) * 1.0, 0, 1) - .34 * np.clip(D, 0, 1) + .55 * s.up
-        r = np.clip(s.rough + .018 * n1 + .007 * n2 - .02 * st * streak + .10 * d[..., 0] + .12 * L, .12, .95)
+        d = np.clip(s.dirt * (1 + .35 * n1 + .30 * st), 0, .92)[..., None]; c = c * (1 - d) + np.array([50, 49, 49.]) * d; c *= (1 - .70 * L - .26 * D * (1 - L))[..., None]; hg = 1 - np.clip(B(L, .0022) * 1.0, 0, 1) - .34 * np.clip(D, 0, 1) + .55 * s.up
+        r = np.clip(s.rough + .025 * big + .022 * n1 + .012 * n2 - .008 * st * streak + .16 * d[..., 0] + .12 * L + .07 * trail - .12 * chip, .12, .95)
         for q, a in (('c', np.clip(c, 0, 255)[..., ::-1]), ('h', np.clip(hg / 1.7, 0, 1) * 255), ('r', r * 255)):
             a = a.astype(np.uint8); a = cv2.resize(a, None, fx=sz, fy=sz, interpolation=cv2.INTER_AREA) if sz != 1 else a; cv2.imwrite(f'{out}/{s.name}_{q}.png', a, [cv2.IMWRITE_PNG_COMPRESSION, 2])
         print(s.name, w, h)
@@ -132,18 +137,31 @@ def where(s, q, k):
 BODY = (-.06, 13.44, -2.05, 2.65)
 
 
+def mixed(m): m = np.clip(m, 0, 1)[..., None]; return LOW * (1 - m) + UP * m
+def camo(s, y):
+    """how the two greys lie on the body: s = metres behind the nose, y = distance above the side edge"""
+    f = 4.52 - .34 * np.clip(y, 0, 1.3) + .10 * np.sin(y * 5.2 + .6) + .32 * np.exp(-((y - .02) / .10) ** 2); b = 11.35 + .22 * np.sin(y * 4 + 1) - .3 * y; return mixed(np.clip((s - f) / .05 + .5, 0, 1) * np.clip((b - s) / .06 + .5, 0, 1) * np.clip((y - .012) / .02 + .5, 0, 1))
+
+
+def rescue(k, s0, c, e='C'):
+    """the black arrow to the handle that opens the canopy, with its small print"""
+    D = (30, 31, 33); y0 = where(s0 + .3, c, e)[1]; a = lambda s, q: (s, y0 + q, 'A'); h, l = .034, .40; o = [a(s0, -h), a(s0 + l, -h), a(s0 + l, -2.1 * h), a(s0 + l + .13, 0), a(s0 + l, 2.1 * h), a(s0 + l, h), a(s0, h)]; m = np.zeros((k.h, k.w), np.uint8); k.line(o, 5, 255, cyc=True, on=m); k.stamp(m.astype(np.float32) / 255, D, .92); k.text(s0 + .20, a(s0 + .2, 0)[1], 'RESCUE', .040, D, e=('A',)); m[:] = 0; k.line(k.round_poly([a(s0 + .56, -.05), a(s0 + .66, -.05), a(s0 + .66, .05), a(s0 + .56, .05)], .012), 4, 255, cyc=True, on=m); k.stamp(m.astype(np.float32) / 255, D, .9)
+    for i, t in enumerate(('PUSH BUTTON TO OPEN DOOR', 'PULL HANDLE OUT 6 FEET', 'TO JETTISON CANOPY', '', 'NORMAL CANOPY CONTROL', 'TURN HANDLE CLOCKWISE')): t and k.text(s0 + .84, a(s0, .062 - i * .024)[1], t, .0125, D, e=('A',))
+    m[:] = 0; y = a(s0 + 1.12, .10)[1]; k.line([(s0 + 1.04, y + .07, 'A'), (s0 + 1.20, y + .07, 'A'), (s0 + 1.12, y - .07, 'A')], 5, 255, cyc=True, on=m); k.fill([(s0 + 1.04, y + .07, 'A'), (s0 + 1.20, y + .07, 'A'), (s0 + 1.12, y - .07, 'A')], (186, 187, 186), .8); k.stamp(m.astype(np.float32) / 255, (120, 44, 40), .9); k.text(s0 + 1.12, y + .042, 'DANGER', .013, (120, 44, 40), e=('A',)); k.text(s0 + 1.12, y + .018, 'EJECTION', .009, D, e=('A',)); k.text(s0 + 1.12, y + .002, 'SEAT', .009, D, e=('A',))
+
+
 def body(side):
     """side: 'l' or 'r'"""
     left = side == 'l'; k = Skin('body_' + side, *BODY, mirror=not left, to=lambda s, q, k: where(s, q, k)); r, a = rings(); X = np.arange(k.w) / k.p + BODY[0]; X = X if left else X[::-1]; Y = BODY[3] - np.arange(k.h) / k.p; z0 = np.interp(X, ST, a[:, -1]); n = noise(k.h, k.w, 400, 60, 41) * .004
-    # two greys with a soft wavy edge: dark top, lighter belly, nose cone apart
-    edge = np.interp(X, [0, 1.6, 3.2, 5, 6.5, 13.4], [.0, .02, .03, -.02, -.03, -.03]); m = np.clip((Y[:, None] + n - edge[None]) / .03 + .5, 0, 1)[..., None]; k.col[:] = LOW * (1 - m) + UP * m; m = np.clip((1.62 - X) / .004, 0, 1)[None, :, None]; k.col[:] = k.col * (1 - m) + (RAD * .55 + k.col * .45) * m; k.rough += (m[..., 0] * -.05)
+    # light front and belly, darker middle with a soft wavy edge, warm nose cone
+    k.col[:] = camo(X[None], Y[:, None] + n); m = np.clip((1.62 - X) / .004, 0, 1)[None, :, None]; k.col[:] = k.col * (1 - m) + RAD * m; k.rough -= m[..., 0] * .06; m = (np.clip((X - 1.622) / .003, 0, 1) * np.clip((1.668 - X) / .003, 0, 1))[None, :, None]; k.col[:] = k.col * (1 - m) + np.array([172, 171, 167.]) * m; k.edge += np.exp(-(Y[:, None] / .012) ** 2) * np.clip((X - 3.9) / .5, 0, 1)[None] * .62
     ln = lambda *p, **o: k.line(p, **o); hoop = lambda s, c0=-1, c1=1, rv=1, **o: (k.line([(s, c0 + (c1 - c0) * i / 40, 'C') for i in range(41)], **o), rv and [k.rivets([(s + d, c0 + (c1 - c0) * i / 40, 'C') for i in range(41)], .036) for d in ((-.014, .014) if rv == 2 else (.014,))])
-    hoop(1.62, mm=4.5, rv=1); [ln((.07, c, 'C'), (.52 + .3 * (i % 2), c, 'C'), mm=3.2, v=70) for i, c in enumerate((-.8, -.45, -.1, .25, .6, .92))]; hoop(2.02, rv=2); hoop(3.38, -1, .55); hoop(4.28, -1, .42); hoop(5.18, -1, .40, 2); hoop(5.95, -1, .38); hoop(6.62, -.98, 1); hoop(7.38, -.98, .98, 2); [hoop(s, rv=1 + i % 2) for i, s in enumerate((8.22, 9.06, 9.92, 10.78, 11.62, 12.42, 13.02))]
+    hoop(1.62, mm=4.5, rv=1); [ln((.07, c, 'C'), (.52 + .3 * (i % 2), c, 'C'), mm=3.6, v=235) for i, c in enumerate((-.8, -.45, -.1, .25, .6, .92))]; hoop(2.02, rv=2); hoop(3.38, -1, .55); hoop(4.28, -1, .42); hoop(5.18, -1, .40, 2); hoop(5.95, -1, .38); hoop(6.62, -.98, 1); hoop(7.38, -.98, .98, 2); [hoop(s, rv=1 + i % 2) for i, s in enumerate((8.22, 9.06, 9.92, 10.78, 11.62, 12.42, 13.02))]
     for c0 in ((2.02, 3.38, .0, 'C'), (6.62, 13.0, .22, 'T'), (6.62, 13.0, .60, 'T'), (6.9, 13.3, 1.0, 'T'), (3.38, 6.62, -.42, 'L'), (6.62, 13.3, .62, 'B'), (7.0, 13.3, .98, 'B')): ln((c0[0], *c0[2:]), (c0[1], *c0[2:])); k.rivets([(c0[0], *c0[2:]), (c0[1], *c0[2:])], .036, off=.013)
     # equipment bays beside the nose, with quick locks
     k.box(2.10, .10, 2.70, -.34, 'L' if 0 else 'S', r=.04) if 0 else None
     for s0, s1, c0, c1 in ((2.10, 2.70, -.52, -.06), (2.76, 3.32, -.52, -.06), (2.10, 2.70, .06, .46), (2.76, 3.32, .06, .46), (2.12, 2.60, -.92, -.60), (2.68, 3.30, -.92, -.60)): k.box(s0, c0, s1, c1, 'C', r=.045, screws=.05)
-    for s0, s1, c0, c1 in ((3.46, 4.20, -.30, -.06), (4.36, 4.76, -.30, -.08), (4.84, 5.12, -.30, -.08), (5.26, 5.88, -.34, -.08), (3.46, 3.86, .08, .36), (4.36, 5.08, .06, .30), (6.02, 6.52, -.40, -.1)): k.box(s0, c0, s1, c1, 'C', r=.035)
+    for s0, s1, c0, c1 in ((3.46, 4.20, -.30, -.06), (4.36, 4.76, -.30, -.08), (4.84, 5.12, -.30, -.08), (5.26, 5.88, -.34, -.08), (4.78, 5.12, .07, .30), (6.02, 6.52, -.40, -.1)): k.box(s0, c0, s1, c1, 'C', r=.035)
     if left:                                                                                                          # gun: steel plates around the muzzle, ammunition hatches behind
         g = k.panel([(5.24, .16, 'C'), (6.52, .16, 'C'), (6.52, .43, 'C'), (5.60, .40, 'C'), (5.24, .36, 'C')], r=.05, screws=.04, tone=1., col=(92, 93, 94), rough=.40, mm=3); [k.box(6.70 + i * .34, .30, 7.00 + i * .34, .56, 'C', r=.03, screws=.04) for i in range(2)]; k.smudge(5.95, .30, .85, .10, .60, ('C',)); k.smudge(6.3, .27, 1.7, .16, .30, ('C',)); k.smudge(5.5, .33, .25, .06, .35, ('C',))
     else: k.box(5.26, .12, 5.88, .36, 'C', r=.05); k.box(6.02, .12, 6.55, .40, 'C', r=.05); [k.box(6.70 + i * .34, .30, 7.00 + i * .34, .56, 'C', r=.03) for i in range(2)]
@@ -155,11 +173,11 @@ def body(side):
     k.smudge(12.9, .1, .8, 1.6, .16, ('C',)); [k.smudge(s, x, 1.2, .05, .20, ('T',)) for s, x in ((8.3, .4), (10.2, .75), (9.1, .16))]; [k.smudge(s, x, 1.0, .06, .22, ('B',)) for s, x in ((8.0, .8), (9.4, .72))]
     # letters and signs
     D = (47, 50, 53); k.star(8.62 if not left else 8.62, -.62 if 0 else .62, .0001, e=('B',)) if 0 else None; Y1 = (196, 160, 52)
-    q = 1 if left else -1; k.text(3.64, -.16, 'RESCUE', .055, (190, 168, 70), e=('C',)); a0 = where(3.64, -.23, 'C')[1]; k.fill([(3.50, a0 - .03, 'A'), (3.78, a0 - .03, 'A'), (3.78, a0 - .036, 'A'), (3.50, a0 - .036, 'A')], (190, 168, 70), .8)
-    k.text(4.70, .14, 'CAPT  A. FALCON', .045, D, e=('C',)); k.text(4.70, .075, 'CREW CHIEF  SSGT  J. HAWK', .022, D, e=('C',)); k.text(2.40, -.30, 'NO STEP', .022, D, e=('C',)); k.text(3.02, .22, 'EQUIP COOLING', .018, D, e=('C',)); k.text(2.40, .22, 'BATTERY', .020, D, e=('C',)); [k.text(s, c, t, h, D, e=('C',)) for s, c, t, h in ((1.86, .10, 'DO NOT PAINT', .016), (1.86, -.16, 'NO PUSH', .020), (5.55, -.22, 'GROUND HERE', .018), (3.86, -.16, 'EXTERNAL CANOPY JETTISON', .016), (6.27, -.25, 'HYDRAULIC', .020), (4.56, -.20, 'LOX', .026), (4.98, -.20, 'EMER PWR', .015))]
+    q = 1 if left else -1; rescue(k, 3.42, .22)
+    k.text(3.78, .42, 'CAPT  A. FALCON', .036, D, e=('C',)); k.text(3.78, .355, 'CREW CHIEF  SSGT  J. HAWK', .016, D, e=('C',)); k.text(2.40, -.30, 'NO STEP', .022, D, e=('C',)); k.text(3.02, .22, 'EQUIP COOLING', .018, D, e=('C',)); k.text(2.40, .22, 'BATTERY', .020, D, e=('C',)); [k.text(s, c, t, h, D, e=('C',)) for s, c, t, h in ((1.86, .10, 'DO NOT PAINT', .016), (1.86, -.16, 'NO PUSH', .020), (5.55, -.22, 'GROUND HERE', .018), (3.86, -.16, 'EXTERNAL CANOPY JETTISON', .016), (6.27, -.25, 'HYDRAULIC', .020), (4.56, -.20, 'LOX', .026), (4.98, -.20, 'EMER PWR', .015))]
     for s0, x in ((7.0, .82), (8.1, .82), (9.3, .82), (10.6, .82), (8.0, .40), (9.6, .40)): k.text(s0, x, 'NO STEP', .024, D, e=('T',))
     W1 = lambda x: k.line([(7.05, x, 'T'), (12.9, x, 'T')], 5, 255, on=mk); mk = np.zeros((k.h, k.w), np.uint8); W1(.985); k.stamp(mk.astype(np.float32) / 255, D, .7)                                    # walkway line
-    s0, z = 4.34, .02; T = [(4.10, .30), (4.10, .37), (4.17, .335)]; k.fill([(a, b, 'C') for a, b in T], (170, 60, 48), .75) if 0 else k.fill([(a, b, 'C') for a, b in T], (196, 160, 52), .75); k.text(4.24, .335, 'DANGER', .018, (196, 160, 52), e=('C',)); k.text(4.24, .30, 'EJECTION SEAT', .014, (196, 160, 52), e=('C',))
+    [k.text(a, b, t, h, D, e=('C',)) for a, b, t, h in ((2.42, -.42, 'GROUND HERE', .016), (3.02, -.30, 'PITOT STATIC', .014), (5.62, .47, 'M61A1  20 MM', .018), (6.85, .60, 'AMMO DRUM', .018), (4.0, -.20, 'ECS ACCESS', .016))]
     return k
 
 
@@ -176,7 +194,7 @@ def duct():
     for g in (0, 1): f = (lambda c: c) if g else (lambda c: 1 - c); a, b = sorted((f(.53), f(.70))); k.box(7.30, a, 8.78, b, r=.05, screws=0, mm=4); k.box(7.40, a + .02, 8.68, b - .02, r=.05, screws=.05); [k.box(s0, min(f(.60), f(.70)), s1, max(f(.60), f(.70)), r=.04) for s0, s1 in ((5.1, 5.65), (5.75, 6.3), (9.02, 9.68), (9.82, 10.4))]; [k.box(s0, min(f(.76), f(.86)), s1, max(f(.76), f(.86)), r=.04) for s0, s1 in ((4.5, 5.0), (5.12, 5.62), (6.45, 7.2), (7.35, 8.1), (8.2, 8.9))]
     k.box(9.85, .44, 10.45, .56, r=.05); k.box(10.6, .43, 11.25, .57, r=.05); D = (47, 50, 53)
     for g, c in ((1, .735), (0, .265)):
-        k.text(4.78, c, 'DANGER', .05, (196, 160, 52), rot=0 if g else 180); k.text(4.78, c - .018 * (1 if g else -1), 'JET INTAKE', .03, (196, 160, 52), rot=0 if g else 180)
+        k.text(4.78, c, 'DANGER', .05, (120, 44, 40), rot=0 if g else 180); k.text(4.78, c - .018 * (1 if g else -1), 'JET INTAKE', .03, (120, 44, 40), rot=0 if g else 180)
     k.smudge(8.9, .5, 2.4, .5, .20); k.smudge(9.0, .62, 1.8, .10, .26); k.smudge(9.0, .38, 1.8, .10, .26); k.smudge(10.5, .5, 2.6, .09, .30); return k
 
 
@@ -186,7 +204,7 @@ WING = (6.6, 11.42, .80, 4.62)
 
 def wing(name, top, star, right):
     """x of the picture = s, y = span"""
-    k = Skin(name, *WING, base=UP if top else LOW, mirror=False); k.flip = name in ('wing_tl', 'wing_br'); LE, TE = F.LE, F.TE; D = (47, 50, 53); L = lambda *p, **o: (k.line(p, **o), k.rivets(p, .034, off=.013))
+    k = Skin(name, *WING, base=LOW, mirror=False); X, Y = np.meshgrid(np.arange(k.w) / k.p + k.x0, k.y1 - np.arange(k.h) / k.p); top and k.col.__setitem__(slice(None), mixed((1.38 + .15 * (X - 7.6) + .07 * np.sin(X * 2.6) - Y) / .05 + .5)); k.edge += np.clip(1 - np.abs(X - F.LE(Y) - .006) / .034, 0, 1) * 1.1; k.flip = name in ('wing_tl', 'wing_br'); LE, TE = F.LE, F.TE; D = (47, 50, 53); L = lambda *p, **o: (k.line(p, **o), k.rivets(p, .034, off=.013))
     hinge = lambda y: LE(y) + .285 + (4.57 - y) * .055; fl = lambda y: TE - .27 - (4.57 - y) * .222; k.line([(hinge(y), y) for y in (1.36, 4.57)], 5.5); k.rivets([(hinge(y), y) for y in (1.36, 4.57)], .03, off=.014); k.rivets([(hinge(y), y) for y in (1.36, 4.57)], .03, off=-.014); k.line([(fl(1.10), 1.10), (fl(3.30), 3.30)], 6); k.line([(fl(3.30), 3.30), (TE, 3.30)], 6); k.line([(fl(1.10), 1.10), (TE, 1.10)], 6); [k.rivets([(fl(1.10), 1.10), (fl(3.30), 3.30)], .034, off=o) for o in (-.014, .014)]; L((fl(3.30), 3.30), (fl(4.57), 4.57))
     for y in (1.78, 2.36, 3.02, 3.60, 4.18): L((hinge(y), y), (fl(y), y))
     for t in (.30, .62): L(*[(hinge(y) * (1 - t) + fl(y) * t, y) for y in (1.0, 4.57)])
@@ -197,6 +215,8 @@ def wing(name, top, star, right):
     if top:
         for y in (2.02, 3.0): k.text(TE - .33, y, 'NO STEP', .035, D, rot=0)
         mk = np.zeros((k.h, k.w), np.uint8); k.line([Q(.10, 1.0), Q(.10, 2.6), Q(.96, 2.6), Q(.96, 1.0)], 6, 255, on=mk); k.stamp(mk.astype(np.float32) / 255, D, .6)
+    if top:                                                                                                              # small dark covers of the bolts and hinges, each with its oil trail
+        for t, y in ((.06, 1.72), (.38, 1.78), (.62, 1.75), (.40, 2.24), (.80, 2.30), (.12, 3.0), (.62, 3.55), (.86, 1.55)): x, y = Q(t, y); k.fill([(x + .058 * np.cos(a), y + .026 * np.sin(a)) for a in np.linspace(0, 6.28, 30)], (98, 100, 105), .9); k.smudge(x + .05, y, .32, .022, .22)
     if star: q = Q(.50, 3.05); k.star(q[0], q[1], .27, rot=90)
     [k.smudge(fl(y), y, .5, .04, .16) for y in (1.5, 2.0, 2.4, 2.9, 3.5, 4.1)]; [k.smudge(hinge(y), y, .9, .03, .14) for y in (1.7, 2.3, 2.8, 3.4)]; return k
 
@@ -208,7 +228,7 @@ def fin(side):
     left = side == 'l'; k = Skin('fin_' + side, *FIN, mirror=not left, base=UP); le = lambda z: 9.95 + (z - .75) * 1.091; te = lambda z: 13.38 + (z - .75) * .33; rl = lambda z: te(z) - .60 + (z - .75) * .085; D = (47, 50, 53); L = lambda *p, **o: (k.line(p, **o), k.rivets(p, .034, off=.013))
     L((le(.98), .98), (te(.98) - .1, .98), mm=4); L((rl(1.0), 1.0), (rl(2.98), 2.98), mm=5.5); k.line([(rl(2.98), 2.98), (te(2.98), 2.98)], 5); L((le(2.98), 2.98), (rl(2.98), 2.98), mm=4); L(*[(le(z) + .17, z) for z in (.98, 2.98)]); [L((le(z) + .17, z), (rl(z), z)) for z in (1.5, 2.02, 2.52)]; L(*[(le(z) * .48 + rl(z) * .52, z) for z in (.98, 2.98)]); [k.box(rl(z) + .08, z, te(z) - .10, z + .34, r=.03, screws=0, mm=1.8) for z in (1.15, 1.75, 2.35)]
     k.box(10.9, .66, 11.8, .92, r=.04); k.box(12.0, .66, 12.8, .92, r=.04); k.box(12.95, .62, 13.35, .94, r=.05, screws=.03)
-    k.col[:round((k.y1 - 3.05) * k.p)] *= 0; k.col[:round((k.y1 - 3.05) * k.p)] += np.array([60, 63, 66.])                                                                                      # dark cap
+    k.col[:round((k.y1 - 3.05) * k.p)] *= 0; k.col[:round((k.y1 - 3.05) * k.p)] += np.array([97, 100, 106.]); X, Y = np.meshgrid(np.arange(k.w) / k.p, k.y1 - np.arange(k.h) / k.p); X = k.x0 + X if left else k.x1 - X; k.edge += np.clip(1 - np.abs(X - le(Y) - .006) / .034, 0, 1) * 1.1                                                                                      # dark cap
     mk = np.zeros((k.h, k.w), np.uint8); cv2.fillPoly(mk, [k.P([(12.0, 2.62), (14.3, 2.62), (14.3, 2.84), (12.0, 2.84)])], 255, cv2.LINE_AA, 4); mk[:, :] = np.where(((np.arange(k.w)[None] + np.arange(k.h)[:, None] * (1 if left else -1)) // round(.11 * k.p)) % 2 == 0, mk, 0); k.stamp(mk.astype(np.float32) / 255, D, .55); [k.fill([(12.0, z), (14.3, z), (14.3, z + .012), (12.0, z + .012)], D, .8) for z in (2.60, 2.848)]
     k.text(12.55, 1.92, 'SK', .50, D, a=.92, stretch=1.06); k.text(12.38, 1.40, '96', .10, D); k.text(12.75, 1.42, '712', .20, D); k.text(12.38, 1.52, 'AF', .10, D); k.text(13.2, 1.10, 'NO PUSH', .022, D); k.smudge(13.3, 1.0, .5, .3, .15); return k
 
@@ -217,7 +237,7 @@ STAB = (12.1, 14.75, .95, 2.90)
 
 
 def stab():
-    k = Skin('stab', *STAB, base=UP * .75 + LOW * .25); le = lambda y: 12.22 + (y - 1.02) * .839; L = lambda *p, **o: (k.line(p, **o), k.rivets(p, .034, off=.013)); L((le(1.05) + .14, 1.05), (le(2.79) + .10, 2.79)); L((14.36, 1.05), (14.36, 2.79)); [L((le(y) + .12, y), (14.36, y)) for y in (1.5, 2.0, 2.42)]; k.box(13.1, 1.04, 13.9, 1.32, r=.05); k.box(12.95, 1.08, 13.05, 1.3, r=.02, screws=0); k.smudge(13.4, 1.2, 1., .1, .2); k.smudge(14.2, 1.1, .5, .2, .22); return k
+    k = Skin('stab', *STAB, base=UP * .55 + LOW * .45); le = lambda y: 12.22 + (y - 1.02) * .839; L = lambda *p, **o: (k.line(p, **o), k.rivets(p, .034, off=.013)); L((le(1.05) + .14, 1.05), (le(2.79) + .10, 2.79)); L((14.36, 1.05), (14.36, 2.79)); [L((le(y) + .12, y), (14.36, y)) for y in (1.5, 2.0, 2.42)]; k.box(13.1, 1.04, 13.9, 1.32, r=.05); k.box(12.95, 1.08, 13.05, 1.3, r=.02, screws=0); X, Y = np.meshgrid(np.arange(k.w) / k.p + k.x0, k.y1 - np.arange(k.h) / k.p); k.edge += np.clip(1 - np.abs(X - le(Y) - .006) / .032, 0, 1) * 1.1; k.smudge(13.4, 1.2, 1., .1, .2); k.smudge(14.2, 1.1, .5, .2, .22); return k
 
 
 VENT = (10.2, 12.4, 0., .8)
@@ -227,7 +247,7 @@ def vent(): k = Skin('vent', *VENT, base=LOW); k.line([(10.3, .12), (12.3, .12)]
 
 
 # ---- weapons, unrolled: x = metres from the tip, y = distance around the body (0 = bottom)
-BOD = (128, 132, 134.); INK = (38, 40, 42)
+BOD = (150, 153, 155.); INK = (38, 40, 42)
 
 
 def around(name, L, r, base, ppm): k = Skin(name, 0, L, 0, 2 * np.pi * r, base=base, ppm=ppm); k.wrap = True; return k
@@ -252,18 +272,18 @@ def w9x():
 
 
 def wjdam():
-    r = .229; k = around('wjdam', 3.88, r, (74, 80, 72.), 800); c = 2 * np.pi * r; k.col[:, round(2.62 * k.p):] = (118, 122, 124); [ringline(k, x, r, 3, s) for x, s in ((.30, 0), (2.62, .04), (3.10, .04), (3.70, .04))]; band(k, .50, .58, (186, 150, 48)); band(k, .66, .70, (186, 150, 48))
+    r = .229; k = around('wjdam', 3.88, r, (80, 76, 63.), 800); c = 2 * np.pi * r; k.col[:, round(2.62 * k.p):] = (140, 143, 145); [ringline(k, x, r, 3, s) for x, s in ((.30, 0), (2.62, .04), (3.10, .04), (3.70, .04))]; k.col[:, :round(.30 * k.p)] = (122, 123, 122); band(k, .16, .22, (206, 168, 40)); band(k, .50, .57, (206, 168, 40))
     for y in (.25, .75): k.text(1.61, c * y, 'MK-84', .070, (168, 170, 160)); k.text(1.61, c * y - .065, '2000 LB  GP BOMB', .030, (168, 170, 160)); k.text(1.0, c * y, 'LOT 07-316', .024, (168, 170, 160)); k.text(2.86, c * y, 'GBU-31', .040, INK); k.text(2.86, c * y - .045, 'KMU-556/B', .018, INK)
     k.box(3.18, c * .44, 3.6, c * .56, r=.02); k.rough += .12; return k
 
 
 def wtank():
-    r = .33; k = around('wtank', 5.6, r, (84, 88, 92.), 520); c = 2 * np.pi * r; [ringline(k, x, r, 3, .045) for x in (.9, 1.75, 2.8, 3.85, 4.75)]; k.line([(.2, c * .25), (5.4, c * .25)], 2); k.line([(.2, c * .75), (5.4, c * .75)], 2); k.box(1.95, c * .45, 2.4, c * .55, r=.03); k.box(3.1, c * .46, 3.5, c * .54, r=.03)
-    for y in (.32, .68): k.text(2.28, c * y, '370 GAL', .055, INK); k.text(2.28, c * y - .06, 'NO STEP', .026, INK); k.text(4.3, c * y, 'JP-8 FUEL', .035, INK)
+    r = .33; k = around('wtank', 5.6, r, (108, 105, 103.), 520); k.col[:, :round(.90 * k.p)] = (134, 129, 122); k.rough -= .07; c = 2 * np.pi * r; [ringline(k, x, r, 3, .045) for x in (.9, 1.75, 2.8, 3.85, 4.75)]; k.line([(.2, c * .25), (5.4, c * .25)], 2); k.line([(.2, c * .75), (5.4, c * .75)], 2); k.box(1.95, c * .45, 2.4, c * .55, r=.03); k.box(3.1, c * .46, 3.5, c * .54, r=.03)
+    for y in (.32, .68): k.text(2.28, c * y, '370 GAL', .055, INK); k.text(2.28, c * y - .06, 'NO STEP', .026, INK); k.text(4.3, c * y, 'JP-8 FUEL', .035, INK); [k.fill([(x, c * y + .10), (x + .10, c * y + .10), (x + .13, c * y + .20), (x + .03, c * y + .20)], (150, 40, 36), .85) for x in (1.30, 1.52)]
     k.smudge(2.1, c * .5, 1.8, .05, .3); k.smudge(3.3, c * .02, 1.5, .08, .25); return k
 
 
-def wpod(): r = .152; k = around('wpod', 2.42, r, (112, 117, 121.), 900); c = 2 * np.pi * r; [ringline(k, x, r, 2.4, .034) for x in (.46, .62, 1.10, 1.62, 2.05, 2.28)]; [k.box(1.16, c * y - .06, 1.56, c * y + .06, r=.02) for y in (.25, .75)]; [k.text(.86, c * y, 'AN/AAQ-33', .030, INK) or k.text(.86, c * y - .035, 'LASER - DO NOT LOOK INTO WINDOW', .009, INK) for y in (.25, .75)]; return k
+def wpod(): r = .152; k = around('wpod', 2.42, r, (120, 121, 124.), 900); c = 2 * np.pi * r; [ringline(k, x, r, 2.4, .034) for x in (.46, .62, 1.10, 1.62, 2.05, 2.28)]; [k.box(1.16, c * y - .06, 1.56, c * y + .06, r=.02) for y in (.25, .75)]; [k.text(.86, c * y, 'AN/AAQ-33', .030, INK) or k.text(.86, c * y - .035, 'LASER - DO NOT LOOK INTO WINDOW', .009, INK) for y in (.25, .75)]; return k
 
 
 ALL = {'body_l': lambda: body('l'), 'body_r': lambda: body('r'), 'duct': duct, 'wing_tl': lambda: wing('wing_tl', 1, 1, 0), 'wing_tr': lambda: wing('wing_tr', 1, 0, 1), 'wing_bl': lambda: wing('wing_bl', 0, 0, 0), 'wing_br': lambda: wing('wing_br', 0, 1, 1), 'fin_l': lambda: fin('l'), 'fin_r': lambda: fin('r'), 'stab': stab, 'vent': vent, 'w120': w120, 'w9x': w9x, 'wjdam': wjdam, 'wtank': wtank, 'wpod': wpod}
