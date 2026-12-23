@@ -134,7 +134,7 @@ BODY = (-.06, 13.44, -2.05, 2.65)
 
 def body(side):
     """side: 'l' or 'r'"""
-    left = side == 'l'; k = Skin('body_' + side, *BODY, mirror=not left, to=lambda s, q, k: where(s, q, k)); r, a = rings(); X = np.arange(k.w) / k.p + BODY[0]; X = X if left else X[::-1]; Y = BODY[3] - np.arange(k.h) / k.p; z0 = np.interp(X, ST, a[:, -1]); n = noise(k.h, k.w, 60, 60, 41) * .012
+    left = side == 'l'; k = Skin('body_' + side, *BODY, mirror=not left, to=lambda s, q, k: where(s, q, k)); r, a = rings(); X = np.arange(k.w) / k.p + BODY[0]; X = X if left else X[::-1]; Y = BODY[3] - np.arange(k.h) / k.p; z0 = np.interp(X, ST, a[:, -1]); n = noise(k.h, k.w, 400, 60, 41) * .004
     # two greys with a soft wavy edge: dark top, lighter belly, nose cone apart
     edge = np.interp(X, [0, 1.6, 3.2, 5, 6.5, 13.4], [.0, .02, .03, -.02, -.03, -.03]); m = np.clip((Y[:, None] + n - edge[None]) / .03 + .5, 0, 1)[..., None]; k.col[:] = LOW * (1 - m) + UP * m; m = np.clip((1.62 - X) / .004, 0, 1)[None, :, None]; k.col[:] = k.col * (1 - m) + (RAD * .55 + k.col * .45) * m; k.rough += (m[..., 0] * -.05)
     ln = lambda *p, **o: k.line(p, **o); hoop = lambda s, c0=-1, c1=1, rv=1, **o: (k.line([(s, c0 + (c1 - c0) * i / 40, 'C') for i in range(41)], **o), rv and [k.rivets([(s + d, c0 + (c1 - c0) * i / 40, 'C') for i in range(41)], .036) for d in ((-.014, .014) if rv == 2 else (.014,))])

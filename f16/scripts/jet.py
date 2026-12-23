@@ -23,13 +23,13 @@ def grid(name, G, mat, uv=None, cyc=False, sharp=40, keep=None, flip=False, soli
     return o
 
 
-def skin(name, metal=.22, bump=1.0, alpha=None, dist=.0016):
+def skin(name, metal=.22, bump=1.0, alpha=None, dist=.0016, to=None):
     """material from the painted pictures"""
     m = bpy.data.materials.new('skin_' + name); m.use_nodes = True; t = m.node_tree; N, L = t.nodes, t.links; b = N['Principled BSDF']; b.inputs['Metallic'].default_value = metal
     def im(x, data): i = N.new('ShaderNodeTexImage'); i.image = bpy.data.images.load(f'{SK[0]}/{name}_{x}.png', check_existing=True); i.interpolation = 'Cubic'; i.extension = 'EXTEND'; i.image.colorspace_settings.name = 'Non-Color' if data else 'sRGB'; return i
     L.new(im('c', 0).outputs[0], b.inputs['Base Color']); L.new(im('r', 1).outputs[0], b.inputs['Roughness']); q = N.new('ShaderNodeBump'); q.inputs['Distance'].default_value = dist * 1.7; q.inputs['Strength'].default_value = bump; L.new(im('h', 1).outputs[0], q.inputs['Height']); L.new(q.outputs[0], b.inputs['Normal'])
     if alpha: L.new(im(alpha, 1).outputs[0], b.inputs['Alpha'])
-    M['s_' + name] = m; return m
+    M[to or 's_' + name] = m; return m
 
 
 def flat(name, col, rough=.5, metal=0., e=None, es=1.):
@@ -164,21 +164,21 @@ def gun():
         for u in np.linspace(-1, 1, 15): q, m = surf(True, s, a(s, sum(hc) / 2 + u * (hc[1] - hc[0]) * .60)); g.append(q - n * (.002 + max(dpt, 0) * math.sqrt(max(0, 1 - u * u)) ** .8))
         G.append(g)
     grid('gun_tray', G, 'sootsteel', sharp=60); [grid('gun_slot', [[q - n * .0 + np.array([0, d, 0]) for q in r] for r, d in zip((G[i], G[i]), (0, .008))], 'gunsteel') for i in (18, 20, 22)]
-    CUR[0] = 'GunHatch'; hinge = [surf(True, s, a(s, hc[1]))[0] for s in hs]; o = patch('gun_hatch', True, [(hs[0], a(hs[0], hc[0])), (hs[1], a(hs[1], hc[0])), (hs[1], a(hs[1], hc[1])), (hs[0], a(hs[0], hc[1]))], 26, 9, .003, solid=.006); h0, h1 = Vector(V3(*hinge[0])), Vector(V3(*hinge[1])); o['hinge0'] = list(h0); o['hinge1'] = list(h1); o['muzzle'] = list(V3(ax[0], 5.60, ax[2])); CUR[0] = 'Jet'; return o
+    CUR[0] = 'GunHatch'; hinge = [surf(True, s, a(s, hc[1]))[0] for s in hs]; o = patch('gun_hatch', True, [(hs[0], a(hs[0], hc[0])), (hs[1], a(hs[1], hc[0])), (hs[1], a(hs[1], hc[1])), (hs[0], a(hs[0], hc[1]))], 26, 9, .0012, 's_hatch', solid=.004); h0, h1 = Vector(V3(*hinge[0])), Vector(V3(*hinge[1])); o['hinge0'] = list(h0); o['hinge1'] = list(h1); o['muzzle'] = list(V3(ax[0], 5.60, ax[2])); CUR[0] = 'Jet'; return o
 
 
 def open_hatch(o, deg):
-    h0, h1 = Vector(o['hinge0']), Vector(o['hinge1']); o.matrix_world = Matrix.Translation(h0) @ Matrix.Rotation(math.radians(deg), 4, (h1 - h0).normalized()) @ Matrix.Translation(-h0)
+    h0, h1 = Vector(o['hinge0']), Vector(o['hinge1']); o.matrix_world = Matrix.Translation(h0) @ Matrix.Rotation(-math.radians(deg), 4, (h1 - h0).normalized()) @ Matrix.Translation(-h0)
 
 
 def gun_mask(path):
     """the hole of the gun hatch in the left body picture"""
     import cv2
-    k = K.Skin('x', *K.BODY, to=lambda s, q, c: K.where(s, q, c)); m = np.full((k.h, k.w), 255, np.uint8); q = k.round_poly([(5.37, .222, 'C'), (5.97, .222, 'C'), (5.97, .338, 'C'), (5.37, .338, 'C')], .05); cv2.fillPoly(m, [k.P(k.fine(q + [q[0]]))], 0, cv2.LINE_AA, 4); cv2.imwrite(path + '/body_l_a.png', m)
+    k = K.Skin('x', *K.BODY, to=lambda s, q, c: K.where(s, q, c)); m = np.full((k.h, k.w), 255, np.uint8); q = k.round_poly([(5.37, .222, 'C'), (5.97, .222, 'C'), (5.97, .338, 'C'), (5.37, .338, 'C')], .05); cv2.fillPoly(m, [k.P(k.fine(q + [q[0]]))], 0, cv2.LINE_AA, 4); cv2.imwrite(path + '/body_l_a.png', m); cv2.imwrite(path + '/body_l_b.png', cv2.erode(255 - m, np.ones((3, 3), np.uint8)))
 
 
 def materials():
-    skin('body_r'); skin('body_l', alpha='a'); [skin(n) for n in ('duct', 'wing_tl', 'wing_tr', 'wing_bl', 'wing_br', 'fin_l', 'fin_r', 'stab', 'vent')]
+    skin('body_r'); skin('body_l', alpha='a'); skin('body_l', alpha='b', to='s_hatch'); [skin(n) for n in ('duct', 'wing_tl', 'wing_tr', 'wing_bl', 'wing_br', 'fin_l', 'fin_r', 'stab', 'vent')]
     P = lambda n, c, r=.5, m=.2, **k: paint(n, c, r, float(m), bump=.05, grain=700, **k)
     P('s_frame', '#5b5f63', .48, wear=.25, dust=.05); P('s_lip', '#767b7e', .48, wear=.3); P('s_plain', '#62666a'); P('s_rail', '#6a6e72', wear=.3); P('s_cap', '#3d4043'); P('s_finbase', '#565a5e'); P('s_hotgrey', '#54575a', .5, wear=.3, scr=.2); P('inside', '#1a1b1c', .8, 0); P('velvet', '#0e0f10', .9, 0); P('dark', '#232426', .5, .1); P('black', '#070707', .7, 0); P('ductwhite', '#a9adb0', .45, .0); P('steelish', '#6c7074', .35, .8); P('hotdark', '#1f1f20', .6, .3); P('probe', '#8d9194', .35, .5)
     P('hotring', '#4c4b4a', .42, .75, wear=.3); P('nozgap', '#1b1a1a', .5, .6); P('petal', '#6a6764', .40, .8, wear=.35, scr=.4, var=.35, dust=.15); P('nozin', '#8a857c', .55, .25, var=.4); P('nozback', '#1c1b1a', .7, 0); P('flameholder', '#4a4744', .5, .6); P('gunsteel', '#4b4d50', .32, .85, wear=.4); P('sootsteel', '#2a2a2b', .55, .6, var=.3)
